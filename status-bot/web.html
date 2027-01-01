@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Overwatch</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%2354c08a'/%3E%3C/svg%3E">
+<style>
+:root {
+  --grund: #12181b; --flaeche: #1a2226; --linie: #2b363b; --spur: #2a3439;
+  --text: #e8eeec; --leise: #9fafac;
+  --gut: #54c08a; --schlecht: #ff7a6b; --cpu: #4a9bf0; --ram: #2bb083; --temp: #dd8a3c;
+  --akzent: #e8eeec; --auf-akzent: #12181b; --radius: 6px;
+}
+:root[data-hell] {
+  --grund: #f3f6f5; --flaeche: #ffffff; --linie: #cdd7d4; --spur: #d9e2df;
+  --text: #17201f; --leise: #53625f;
+  --gut: #1b8a56; --schlecht: #c2382a; --cpu: #257de0; --ram: #14805b; --temp: #b4601a;
+  --akzent: #17201f; --auf-akzent: #ffffff;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--grund); color: var(--text); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+main, .kopf { max-width: 860px; margin: 0 auto; padding-inline: 20px; }
+h1, h2, h3, p { margin: 0; }
+h2 { font-size: 1.15rem; font-weight: 650; }
+.leise { color: var(--leise); }
+.zahl { font-variant-numeric: tabular-nums; }
+
+button { font: inherit; color: inherit; }
+textarea { padding-block: 10px !important; min-height: 110px !important; resize: vertical; }
+button { min-height: 42px; padding: 0 16px; border: 1px solid var(--linie); border-radius: var(--radius); background: transparent; cursor: pointer; }
+button:hover { border-color: var(--leise); }
+button.haupt { background: var(--akzent); color: var(--auf-akzent); border-color: var(--akzent); font-weight: 600; }
+button:disabled { opacity: .45; cursor: default; }
+:focus-visible { outline: 2px solid var(--cpu); outline-offset: 2px; }
+input, select, textarea { font: inherit; color: inherit; width: 100%; min-height: 42px; padding: 0 12px; background: var(--grund); border: 1px solid var(--linie); border-radius: var(--radius); }
+label { display: block; }
+label > span { display: block; margin-bottom: 6px; color: var(--leise); }
+
+/* Anmeldung */
+#login { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+#login form { width: min(340px, 100%); display: grid; gap: 18px; }
+#login h1 { font-size: 1.8rem; }
+.meldung { color: var(--schlecht); min-height: 1.5em; }
+
+/* Kopf */
+.kopf { display: flex; align-items: center; gap: 4px; padding-block: 12px; border-bottom: 1px solid var(--linie); overflow-x: auto; }
+.kopf button { border-color: transparent; color: var(--leise); padding: 0 12px; white-space: nowrap; }
+.kopf button[aria-selected="true"] { color: var(--text); background: var(--flaeche); }
+.kopf #abmelden { margin-left: auto; }
+
+main { padding-block: 32px 64px; }
+section { display: grid; gap: 40px; }
+.lage h1 { font-size: clamp(1.9rem, 6vw, 2.8rem); line-height: 1.12; letter-spacing: -.02em; font-weight: 700; text-wrap: balance; }
+.lage h1.schlecht { color: var(--schlecht); }
+.lage p { margin-top: 10px; }
+
+/* Messwerte */
+.werte { display: grid; gap: 18px; }
+.wert { display: grid; grid-template-columns: 11rem 1fr 12rem; gap: 16px; align-items: center; }
+.wert .zahl:last-child { text-align: right; }
+.wert .name { overflow-wrap: anywhere; }
+.balken { height: 10px; background: var(--spur); border-radius: 5px; overflow: hidden; }
+.balken i { display: block; height: 100%; background: var(--balken, var(--leise)); border-radius: 5px; transition: width .4s; }
+.balken i.voll { background: var(--schlecht); }
+
+.dienste { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-top: 14px; }
+.punkt::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 9px; background: var(--gut); }
+.punkt.aus::before { background: transparent; box-shadow: inset 0 0 0 2px var(--schlecht); }
+
+/* Verlauf */
+.zeile { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.wahl { display: flex; }
+.wahl button { min-height: 36px; padding: 0 12px; color: var(--leise); }
+.wahl button:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+.wahl button:last-child { border-radius: 0 var(--radius) var(--radius) 0; border-left: 0; }
+.wahl button[aria-pressed="true"] { background: var(--flaeche); color: var(--text); }
+.diagramm { margin-top: 22px; }
+.diagramm svg { display: block; width: 100%; height: 170px; margin-top: 8px; touch-action: pan-y; }
+.diagramm text { fill: var(--leise); font-size: 12px; }
+
+/* Listen */
+.liste { border-top: 1px solid var(--linie); }
+.eintrag { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 16px 0; border-bottom: 1px solid var(--linie); }
+.eintrag > div:first-child { flex: 1 1 260px; }
+.knoepfe { display: flex; flex-wrap: wrap; gap: 8px; }
+.aufgaben { display: grid; gap: 8px; padding: 14px 16px; background: var(--flaeche); border-radius: var(--radius); }
+.zeilen { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; overflow-wrap: anywhere; }
+
+/* Links */
+.links { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.links a { display: flex; align-items: center; min-height: 56px; padding: 10px 16px; background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--radius); color: var(--text); text-decoration: none; font-weight: 550; overflow-wrap: anywhere; }
+.links a:hover { border-color: var(--leise); }
+
+/* Protokoll */
+.ereignis { display: grid; grid-template-columns: 9rem 1fr; gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--linie); }
+.ereignis.warnung > :last-child { color: var(--schlecht); }
+.block { display: grid; gap: 14px; }
+.farben { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.farben button { width: 42px; padding: 0; border-radius: 50%; }
+.farben button[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 3px; }
+
+summary { cursor: pointer; min-height: 32px; }
+pre { margin: 0; padding: 12px 14px; background: var(--flaeche); border-radius: var(--radius); font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Einstellungen */
+#einstellungen form { display: grid; gap: 28px; }
+.felder { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; align-items: end; }
+.dienst { display: grid; grid-template-columns: 1fr 2fr auto; gap: 8px; margin-top: 10px; }
+
+dialog { width: min(420px, calc(100vw - 40px)); padding: 24px; border: 1px solid var(--linie); border-radius: 10px; background: var(--flaeche); color: var(--text); }
+dialog::backdrop { background: rgb(0 0 0 / .6); }
+dialog p { margin: 10px 0 22px; }
+dialog label { margin-bottom: 8px; }
+dialog .knoepfe { justify-content: flex-end; }
+
+@media (max-width: 640px) {
+  .wert { grid-template-columns: 1fr auto; gap: 6px 12px; }
+  .wert .balken { grid-column: 1 / -1; grid-row: 2; }
+  .felder { grid-template-columns: 1fr 1fr; }
+  .ereignis { grid-template-columns: 1fr; }
+  .dienst { grid-template-columns: 1fr auto; }
+  .dienst input:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+<script nonce="NONCE">
+// vor dem ersten Zeichnen, damit die Seite nicht kurz in der falschen Farbe aufblitzt
+function aussehen() {
+  let a = {};
+  try { a = JSON.parse(localStorage.getItem("aussehen")) || {}; } catch {}
+  const w = document.documentElement;
+  const hell = a.modus === "hell" || (a.modus === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
+  w.toggleAttribute("data-hell", hell);
+  w.style.colorScheme = hell ? "light" : "dark";
+  for (const v of ["--akzent", "--auf-akzent", "--balken"]) w.style.removeProperty(v);
+  if (/^#[0-9a-f]{6}$/i.test(a.farbe || "")) {
+    const [r, g, b] = [1, 3, 5].map(i => { const c = parseInt(a.farbe.slice(i, i + 2), 16) / 255; return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4; });
+    w.style.setProperty("--akzent", a.farbe); w.style.setProperty("--balken", a.farbe);
+    w.style.setProperty("--auf-akzent", .2126 * r + .7152 * g + .0722 * b > .18 ? "#12181b" : "#ffffff");
+  }
+  return a;
+}
+aussehen();
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", aussehen);
+</script>
+</head>
+<body>
+
+<div id="login" hidden>
+  <form>
+    <h1>Overwatch</h1>
+    <label><span>Passwort</span><input type="password" id="passwort" autocomplete="current-password" required></label>
+    <button class="haupt">Anmelden</button>
+    <p class="meldung" role="alert"></p>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <nav class="kopf" role="tablist" aria-label="Bereiche">
+    <button role="tab" data-seite="uebersicht">Übersicht</button>
+    <button role="tab" data-seite="container">Container</button>
+    <button role="tab" data-seite="bericht">Bericht</button>
+    <button role="tab" data-seite="protokoll">Protokoll</button>
+    <button role="tab" data-seite="discord">Discord</button>
+    <button role="tab" data-seite="einstellungen">Einstellungen</button>
+    <button id="abmelden">Abmelden</button>
+  </nav>
+  <main>
+    <section id="uebersicht" role="tabpanel">
+      <div class="lage"><h1 id="lage">Lade ...</h1><p class="leise" id="laufzeit"></p></div>
+      <div class="links" id="links" hidden></div>
+      <div class="werte" id="werte"></div>
+      <div id="diensteblock" hidden><h2>Dienste</h2><div class="dienste" id="dienste"></div></div>
+      <div>
+        <div class="zeile"><h2>Verlauf</h2>
+          <div class="wahl"><button data-tage="1" aria-pressed="true">24 Stunden</button><button data-tage="7" aria-pressed="false">7 Tage</button></div>
+        </div>
+        <div id="diagramme"></div>
+      </div>
+    </section>
+
+    <section id="container" role="tabpanel" hidden>
+      <div class="aufgaben" id="aufgaben" aria-live="polite" hidden></div>
+      <div><h2>Container und VMs</h2><div class="liste" id="gaeste" style="margin-top:14px"></div></div>
+      <div id="serverblock" class="zeile"><div><h2>Ganzer Server</h2><p class="leise">Alle Container gehen dabei kurz offline.</p></div><button id="serverneustart">Server neu starten</button></div>
+    </section>
+
+    <section id="bericht" role="tabpanel" hidden>
+      <div class="zeile"><h2>Backups, Festplatten und Updates</h2><button id="pruefen">Jetzt prüfen</button></div>
+      <div id="berichtinhalt" style="display:grid;gap:32px"><p class="leise">Die Prüfung dauert ein paar Sekunden und kann schlafende Festplatten aufwecken.</p></div>
+    </section>
+
+    <section id="protokoll" role="tabpanel" hidden>
+      <div><h2>Protokoll</h2><p class="leise">Warnungen, Ausfälle und alles, was jemand ausgelöst hat. Bleibt 90 Tage gespeichert.</p><div class="liste" id="ereignisse" style="margin-top:14px"></div></div>
+    </section>
+
+    <section id="discord" role="tabpanel" hidden>
+      <div class="block">
+        <div><h2>Heimserver</h2><p class="leise">Nur dort gibt es Homelab-Befehle, Warnungen und Live-Anzeige. Moderation, Begrüßung, Rollen und Umfragen gehen auf jedem Server.</p></div>
+        <div class="zeile"><select id="d-heim" aria-label="Heimserver" style="flex:1 1 220px"></select><button id="d-heimknopf">Übernehmen</button></div>
+        <p><a id="d-einladung" target="_blank" rel="noopener noreferrer" style="color:inherit">Bot einladen oder seine Rechte erneuern</a></p>
+        <p class="leise" id="d-intent" hidden>Begrüßung und Auto-Rolle brauchen noch einen Schalter: Schalte im Discord Developer Portal unter „Bot“ den „Server Members Intent“ ein und starte den Bot neu.</p>
+        <p class="meldung" id="d-heimmeldung" role="status"></p>
+      </div>
+      <div class="block">
+        <div><h2>Warnungen</h2><p class="leise">In welchen Kanal soll der Bot Warnungen schicken?</p></div>
+        <div class="zeile"><select id="d-warnkanal" aria-label="Kanal für Warnungen" style="flex:1 1 220px"></select><button id="d-warnen">Übernehmen</button></div>
+      </div>
+      <div class="block">
+        <div><h2>Sounds</h2><p class="leise">Der Bot schickt sie als Sprachnachricht. Höchstens 60 Sekunden und 20 MB, zum Beispiel MP3 oder WAV.</p></div>
+        <div id="s-liste" style="display:grid;gap:24px"></div>
+        <div class="zeile"><select id="s-befehl" aria-label="Für welchen Befehl" style="flex:1 1 130px"></select><input id="s-name" maxlength="40" placeholder="Name" aria-label="Name des Sounds" style="flex:1 1 160px"><input type="file" id="s-datei" accept="audio/*,video/mp4,.ogg,.opus,.m4a,.flac" aria-label="Audiodatei" style="flex:2 1 240px;padding-block:8px"><button id="s-neu">Hinzufügen</button></div>
+        <p class="meldung" id="s-meldung" role="status"></p>
+        <div class="felder" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+          <label><span>Neuer Befehl</span><span style="display:flex;gap:8px;color:var(--text)"><input id="s-befehlname" maxlength="33" placeholder="/fanfare" autocapitalize="none" autocomplete="off"><button id="s-befehlneu">Anlegen</button></span></label>
+          <label><span>Wartezeit pro Person (Sekunden, 0 = keine)</span><span style="display:flex;gap:8px;color:var(--text)"><input type="number" id="s-pause" min="0" max="3600"><button id="s-pauseneu">Speichern</button></span></label>
+        </div>
+      </div>
+      <form class="block" id="d-form">
+        <h2>Nachricht senden</h2>
+        <label><span>Kanal</span><select id="d-kanal" required></select></label>
+        <label><span>Text</span><textarea id="d-text" maxlength="2000" required></textarea></label>
+        <div class="zeile"><p class="meldung" id="d-meldung" role="status"></p><button class="haupt">Senden</button></div>
+      </form>
+    </section>
+
+    <section id="einstellungen" role="tabpanel" hidden>
+      <form>
+        <label><span>Name des Servers</span><input id="e-name" maxlength="60" required></label>
+        <div class="felder">
+          <label><span>Platte: Warnung ab (%)</span><input type="number" id="e-platte" min="50" max="99" required></label>
+          <label><span>RAM: Warnung ab (%)</span><input type="number" id="e-ram" min="50" max="99" required></label>
+          <label><span>Pi: Warnung ab (°C)</span><input type="number" id="e-temperatur" min="50" max="100" required></label>
+          <label><span>Morgenbericht um (Uhr)</span><input type="number" id="e-stunde" min="0" max="23" required></label>
+        </div>
+        <div>
+          <h2>Dienste überwachen</h2>
+          <p class="leise">Zum Beispiel Jellyfin mit http://192.168.2.50:8096</p>
+          <div id="e-dienste"></div>
+          <button type="button" id="dienstneu" style="margin-top:12px">Dienst hinzufügen</button>
+        </div>
+        <div>
+          <h2>Links auf der Übersicht</h2>
+          <p class="leise">Zum Beispiel Router mit http://192.168.2.1</p>
+          <div id="e-links"></div>
+          <button type="button" id="linkneu" style="margin-top:12px">Link hinzufügen</button>
+        </div>
+        <div class="zeile"><p class="meldung" id="e-meldung" role="status"></p><button class="haupt">Speichern</button></div>
+      </form>
+      <div class="block">
+        <div><h2>Aussehen</h2><p class="leise">Gilt nur auf diesem Gerät.</p></div>
+        <div class="wahl" id="modus"><button data-modus="dunkel">Dunkel</button><button data-modus="hell">Hell</button><button data-modus="auto">Automatisch</button></div>
+        <div class="farben" id="farben"></div>
+      </div>
+      <div class="block">
+        <div><h2>Raspberry Pi aktualisieren</h2><p id="p-stand">Lade ...</p><p class="leise" id="p-zeit"></p></div>
+        <details id="p-liste" hidden><summary>Alle Pakete anzeigen</summary><ul class="zeilen zahl"></ul></details>
+        <pre id="p-fehler" hidden></pre>
+        <div class="knoepfe"><button id="p-installieren" hidden>Updates installieren</button><button id="p-pruefen">Nach Updates suchen</button></div>
+        <p class="meldung" id="p-meldung" role="status"></p>
+      </div>
+      <div class="block">
+        <div><h2>Bot aktualisieren</h2><p class="leise">Wähle die ZIP-Datei mit der neuen Version. Sie wird erst geprüft. Token und Einstellungen bleiben erhalten.</p></div>
+        <div class="zeile"><input type="file" id="u-datei" accept=".zip" aria-label="ZIP-Datei mit der neuen Version" style="flex:1 1 260px;padding-block:8px"><button id="u-start">Update einspielen</button></div>
+        <p class="meldung" id="u-meldung" role="status"></p>
+      </div>
+      <div class="block">
+        <h2>Neu starten</h2>
+        <div class="knoepfe"><button id="g-bot">Bot neu starten</button><button id="g-pi">Raspberry Pi neu starten</button></div>
+        <p class="meldung" id="g-meldung" role="status"></p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="frage"><h2></h2><p class="leise"></p>
+  <label id="frage-label" hidden><span>Passwort der Weboberfläche</span><input type="password" id="frage-passwort" autocomplete="current-password"></label>
+  <p class="meldung" id="frage-meldung" role="alert" hidden></p>
+  <div class="knoepfe"><button value="nein">Abbrechen</button><button class="haupt" value="ja"></button></div>
+</dialog>
+
+<script nonce="NONCE">
+"use strict";
+const $ = id => document.getElementById(id);
+// Alle Texte laufen über textContent, damit Namen aus Proxmox nie als HTML wirken
+function el(art, eigenschaften = {}, ...kinder) {
+  const e = document.createElement(art);
+  for (const [k, v] of Object.entries(eigenschaften)) k in e ? e[k] = v : e.setAttribute(k, v);
+  e.append(...kinder);
+  return e;
+}
+const zahl = (n, stellen = 0) => n.toLocaleString("de-DE", {minimumFractionDigits: stellen, maximumFractionDigits: stellen});
+function menge(m) {
+  const gb = m.gesamt / 2 ** 30;
+  return gb >= 1000 ? `${zahl(m.belegt / 2 ** 40, 1)} von ${zahl(gb / 1024, 1)} TB`
+    : `${zahl(m.belegt / 2 ** 30, 1)} von ${zahl(gb, 1)} GB`;
+}
+
+async function api(pfad, daten, freigabe) {
+  let antwort;
+  try {
+    antwort = await fetch("/api/" + pfad, daten === undefined ? {} : {
+      method: "POST", body: daten instanceof Blob ? daten : JSON.stringify(daten),
+      headers: {"Content-Type": daten instanceof Blob ? "application/zip" : "application/json", "X-Overwatch": "1", ...(freigabe && {"X-Freigabe": freigabe})}});
+  } catch { throw new Error("Der Bot ist gerade nicht erreichbar."); }
+  const inhalt = await antwort.json().catch(() => ({}));
+  if (antwort.status === 401 && pfad !== "login") zeigeLogin();
+  if (!antwort.ok) throw new Error(inhalt.fehler || "Das hat nicht geklappt.");
+  return inhalt;
+}
+
+/* ---------- Anmeldung ---------- */
+let takt, seite = "uebersicht", tage = 1;
+function zeigeLogin() {
+  clearInterval(takt);
+  $("app").hidden = true; $("login").hidden = false; $("passwort").focus();
+}
+function starten() {
+  $("login").hidden = true; $("app").hidden = false;
+  oeffne("uebersicht"); laden(); verlauf();
+  clearInterval(takt);
+  let runde = 0;
+  takt = setInterval(() => { if (document.hidden) return; laden(); if (++runde % 12 === 0) verlauf(); }, 5000);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("app").hidden) { laden(); verlauf(); } });
+$("login").querySelector("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const meldung = e.target.querySelector(".meldung"), knopf = e.target.querySelector("button");
+  meldung.textContent = ""; knopf.disabled = true;
+  try { await api("login", {passwort: $("passwort").value}); $("passwort").value = ""; starten(); }
+  catch (f) { meldung.textContent = f.message; $("passwort").select(); }
+  knopf.disabled = false;
+});
+$("abmelden").onclick = async () => { await api("logout", {}).catch(() => {}); zeigeLogin(); };
+
+/* ---------- Bereiche ---------- */
+const reiter = [...document.querySelectorAll("[data-seite]")];
+function oeffne(name) {
+  seite = name;
+  for (const r of reiter) {
+    const an = r.dataset.seite === name;
+    r.setAttribute("aria-selected", an); $(r.dataset.seite).hidden = !an;
+  }
+  if (name === "einstellungen") { ladeEinstellungen(); ladePi(); }
+  if (name === "protokoll") ladeProtokoll();
+  if (name === "discord") { ladeDiscord(); ladeSounds(); }
+  if (name === "uebersicht" && punkte) zeichne();
+}
+reiter.forEach(r => r.onclick = () => oeffne(r.dataset.seite));
+
+/* ---------- Übersicht ---------- */
+function wert(name, prozent, text, grenze) {
+  const fuellung = el("i"); fuellung.style.width = Math.min(100, prozent) + "%";
+  if (prozent >= grenze) fuellung.className = "voll";
+  return el("div", {className: "wert"}, el("span", {className: "name"}, name),
+    el("div", {className: "balken"}, fuellung), el("span", {className: "zahl leise"}, text));
+}
+let linkStand = "";
+async function laden() {
+  let d;
+  try { d = await api("uebersicht"); }
+  catch (f) { if (!$("app").hidden) { $("lage").textContent = f.message; $("lage").className = "schlecht"; $("laufzeit").textContent = "Neuer Versuch in 5 Sekunden."; } return; }
+  document.title = d.probleme.length ? `(${d.probleme.length}) ${d.name}` : d.name;
+  $("lage").className = d.probleme.length ? "schlecht" : "";
+  $("lage").textContent = !d.probleme.length ? "Alles läuft." : d.probleme.length === 1 ? d.probleme[0] + "." : `${d.probleme.length} Probleme`;
+  $("laufzeit").textContent = (d.probleme.length > 1 ? d.probleme.join(", ") + ". " : "") +
+    (d.online ? `${d.name}, Laufzeit ${d.laufzeit} (🐶 in Hundejahren ${d.hundejahre}, 🐱 in Katzenjahren ${d.katzenjahre})` : "") + (d.warnungen ? "" : " Warnungen in Discord sind aus.");
+  const werte = [];
+  if (d.online) {
+    werte.push(wert("Prozessor", d.cpu, zahl(d.cpu) + " %", 101));
+    werte.push(wert("Arbeitsspeicher", d.ram.belegt / d.ram.gesamt * 100, menge(d.ram), d.grenzen.ram));
+    for (const p of d.platten) werte.push(wert(p.name, p.belegt / p.gesamt * 100, menge(p), d.grenzen.platte));
+  }
+  if (d.geraet.temperatur !== null) werte.push(wert(`Temperatur ${d.geraet.name}`, d.geraet.temperatur, zahl(d.geraet.temperatur) + " °C", d.grenzen.temperatur));
+  $("werte").replaceChildren(...werte);
+  const links = JSON.stringify(d.links);
+  if (links !== linkStand) {
+    linkStand = links; $("links").hidden = !d.links.length;
+    $("links").replaceChildren(...d.links.map(l => el("a", {href: l.adresse, target: "_blank", rel: "noopener noreferrer"}, l.name)));
+  }
+  $("diensteblock").hidden = !d.dienste.length;
+  $("dienste").replaceChildren(...d.dienste.map(s => el("span", {className: "punkt" + (s.laeuft ? "" : " aus")}, s.name + (s.laeuft ? "" : " (aus)"))));
+  zeigeContainer(d);
+}
+
+/* ---------- Verlauf ---------- */
+let punkte, schritt, temperatur = [];
+document.querySelectorAll("[data-tage]").forEach(k => k.onclick = () => {
+  tage = +k.dataset.tage;
+  document.querySelectorAll("[data-tage]").forEach(x => x.setAttribute("aria-pressed", x === k));
+  verlauf();
+});
+async function verlauf() {
+  try { ({punkte, schritt, temperatur} = await api("verlauf?tage=" + tage)); } catch { return; }
+  if (seite === "uebersicht") zeichne();
+}
+function svg(art, eigenschaften, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", art);
+  for (const [k, v] of Object.entries(eigenschaften)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function zeichne() {
+  const ziel = $("diagramme");
+  if (punkte.length < 2) { ziel.replaceChildren(el("p", {className: "leise", style: "margin-top:14px"}, "Noch keine Messwerte. In ein paar Minuten geht es los.")); return; }
+  ziel.replaceChildren(diagramm("Prozessor", punkte, 1, "var(--cpu)", "%"), diagramm("Arbeitsspeicher", punkte, 2, "var(--ram)", "%"),
+    ...(temperatur.length > 1 ? [diagramm("Temperatur Raspberry Pi", temperatur, 1, "var(--temp)", "°C")] : []));
+}
+function diagramm(name, punkte, spalte, farbe, einheit) {
+  const b = $("diagramme").clientWidth, h = 170, links = 48, oben = 8, unten = 24, rechts = 6;
+  const t0 = punkte[0][0], t1 = Math.max(punkte.at(-1)[0], t0 + 600);
+  const x = t => links + (t - t0) / (t1 - t0) * (b - links - rechts), y = w => oben + (100 - w) / 100 * (h - oben - unten);
+  const s = svg("svg", {viewBox: `0 0 ${b} ${h}`, role: "img", "aria-label": `Verlauf ${name}`});
+  for (const w of [0, 50, 100]) {
+    s.append(svg("line", {x1: links, x2: b - rechts, y1: y(w), y2: y(w), stroke: "var(--linie)"}));
+    s.append(svg("text", {x: links - 8, y: y(w) + 4, "text-anchor": "end"}, w + " " + einheit));
+  }
+  const lang = t1 - t0 > 86400 * 1.5, n = b < 500 ? 3 : 6;
+  for (let i = 0; i < n; i++) {
+    const t = t0 + (t1 - t0) * (i + .5) / n, d = new Date(t * 1000);
+    s.append(svg("text", {x: x(t), y: h - 4, "text-anchor": "middle"}, lang
+      ? d.toLocaleDateString("de-DE", {weekday: "short", day: "2-digit", month: "2-digit"})
+      : d.toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit"})));
+  }
+  // Wo Messwerte fehlen, reißt die Linie ab
+  const stuecke = []; let vorher;
+  for (const p of punkte) { if (!vorher || p[0] - vorher > schritt * 1.5) stuecke.push([]); stuecke.at(-1).push(p); vorher = p[0]; }
+  for (const st of stuecke) {
+    const linie = st.map(p => `${x(p[0]).toFixed(1)},${y(p[spalte]).toFixed(1)}`).join("L");
+    s.append(svg("path", {d: `M${linie}L${x(st.at(-1)[0])},${y(0)}L${x(st[0][0])},${y(0)}Z`, fill: farbe, opacity: .13}));
+    s.append(svg("path", {d: "M" + linie + (st.length === 1 ? "h.1" : ""), fill: "none", stroke: farbe, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round"}));
+  }
+  const strich = svg("line", {y1: oben, y2: y(0), stroke: "var(--leise)", visibility: "hidden"});
+  const kreis = svg("circle", {r: 5, fill: farbe, stroke: "var(--grund)", "stroke-width": 2, visibility: "hidden"});
+  s.append(strich, kreis);
+  const schnitt = punkte.reduce((a, p) => a + p[spalte], 0) / punkte.length;
+  const ruhe = `Durchschnitt ${zahl(schnitt)} ${einheit}`;
+  const anzeige = el("span", {className: "leise zahl"}, ruhe);
+  s.addEventListener("pointermove", e => {
+    const t = t0 + (e.offsetX - links) / (b - links - rechts) * (t1 - t0);
+    const p = punkte.reduce((a, c) => Math.abs(c[0] - t) < Math.abs(a[0] - t) ? c : a);
+    for (const [k, v] of [["x1", x(p[0])], ["x2", x(p[0])], ["visibility", "visible"]]) strich.setAttribute(k, v);
+    for (const [k, v] of [["cx", x(p[0])], ["cy", y(p[spalte])], ["visibility", "visible"]]) kreis.setAttribute(k, v);
+    anzeige.textContent = new Date(p[0] * 1000).toLocaleString("de-DE", {weekday: "short", hour: "2-digit", minute: "2-digit"}) + ` Uhr: ${zahl(p[spalte])} ${einheit}`;
+  });
+  s.addEventListener("pointerleave", () => { strich.setAttribute("visibility", "hidden"); kreis.setAttribute("visibility", "hidden"); anzeige.textContent = ruhe; });
+  return el("div", {className: "diagramm"}, el("div", {className: "zeile"}, el("h3", {style: "font-size:1rem;font-weight:500"}, name), anzeige), s);
+}
+let breite; addEventListener("resize", () => { clearTimeout(breite); breite = setTimeout(() => punkte && seite === "uebersicht" && zeichne(), 150); });
+
+/* ---------- Container ---------- */
+/* Fragt das Passwort noch einmal ab und liefert eine einmalige Freigabe oder null */
+function freigabeHolen(titel, text, ja) {
+  const d = $("frage"), [nein, ok] = d.querySelectorAll(".knoepfe button"), feld = $("frage-passwort"), m = $("frage-meldung");
+  d.querySelector("h2").textContent = titel; d.querySelector("p").textContent = text; ok.textContent = ja;
+  $("frage-label").hidden = m.hidden = false; feld.value = m.textContent = "";
+  return new Promise(fertig => {
+    let schein = null;
+    const los = async () => {
+      if (ok.disabled) return; ok.disabled = true; m.textContent = "";
+      try { schein = (await api("freigabe", {passwort: feld.value})).freigabe; d.close(); }
+      catch (f) { m.textContent = f.message; feld.select(); }
+      ok.disabled = false;
+    };
+    nein.onclick = () => d.close(); ok.onclick = los; feld.onkeydown = e => { if (e.key === "Enter") los(); };
+    d.onclose = () => { $("frage-label").hidden = m.hidden = true; feld.value = ""; fertig(schein); };
+    d.showModal(); feld.focus();
+  });
+}
+function frage(titel, text, ja) {
+  const d = $("frage"), [nein, ok] = d.querySelectorAll(".knoepfe button");
+  d.querySelector("h2").textContent = titel; d.querySelector("p").textContent = text; ok.textContent = ja;
+  return new Promise(fertig => {
+    let antwort = false;
+    nein.onclick = () => d.close(); ok.onclick = () => { antwort = true; d.close(); };
+    d.onclose = () => fertig(antwort);
+    d.showModal(); nein.focus();
+  });
+}
+const FRAGEN = {
+  start: n => [`${n} einschalten?`, "", "Einschalten"],
+  stop: n => [`${n} herunterfahren?`, "Bis du ihn wieder einschaltest, ist er nicht erreichbar.", "Herunterfahren"],
+  neustart: n => [`${n} neu starten?`, "Er ist dabei kurz nicht erreichbar.", "Neu starten"],
+  backup: n => [`${n} jetzt sichern?`, "Alte Backups bleiben erhalten.", "Backup starten"],
+};
+let containerStand = "", hinweis = "";
+async function schalte(aktion, pfad, text) {
+  if (!await frage(...text)) return;
+  hinweis = "";
+  try { await api("aktion", {aktion, pfad}); } catch (f) { hinweis = "❌ " + f.message; }
+  laden();
+}
+$("serverneustart").onclick = () => schalte("server-neustart", null,
+  ["Ganzen Server neu starten?", "Alle Container und VMs gehen für ein paar Minuten offline.", "Server neu starten"]);
+function zeigeContainer(d) {
+  const texte = [...(hinweis ? [hinweis] : []), ...d.aufgaben.map(a => a.text)];
+  $("aufgaben").hidden = !texte.length;
+  if ($("aufgaben").textContent !== texte.join("")) $("aufgaben").replaceChildren(...texte.map(t => el("div", {}, t)));
+  $("serverblock").hidden = !d.proxmox;
+  // nur neu aufbauen, wenn sich etwas ändert, sonst verliert ein Knopf den Fokus
+  const stand = JSON.stringify([d.proxmox, d.online, d.gaeste, d.aufgaben]);
+  if (stand === containerStand) return;
+  containerStand = stand;
+  if (!d.gaeste.length) {
+    $("gaeste").replaceChildren(el("p", {className: "leise", style: "padding:16px 0"},
+      !d.proxmox ? "Hier erscheinen deine Container, sobald Proxmox eingerichtet ist." : d.online ? "Es gibt noch keine Container." : "Proxmox antwortet nicht."));
+    return;
+  }
+  $("gaeste").replaceChildren(...d.gaeste.map(g => {
+    const gesperrt = d.aufgaben.some(a => a.laeuft && a.name === g.name);
+    const knopf = (text, aktion) => el("button", {disabled: gesperrt, onclick: () => schalte(aktion, g.pfad, FRAGEN[aktion](g.name))}, text);
+    const knoepfe = g.laeuft ? [knopf("Neu starten", "neustart"), ...(g.eigener ? [] : [knopf("Ausschalten", "stop")])] : [knopf("Einschalten", "start")];
+    return el("div", {className: "eintrag"},
+      el("div", {}, el("div", {className: "punkt" + (g.laeuft ? "" : " aus")}, g.name),
+        el("div", {className: "leise zahl"}, `${g.art} ${g.nummer}, ` + (g.laeuft
+          ? `Laufzeit ${g.laufzeit}, Prozessor ${zahl(g.cpu)}\u00a0%, RAM ${menge(g.ram)}` : "aus"))),
+      el("div", {className: "knoepfe"}, ...knoepfe, knopf("Backup", "backup")));
+  }));
+}
+
+/* ---------- Bericht ---------- */
+$("pruefen").onclick = async () => {
+  const k = $("pruefen"), ziel = $("berichtinhalt");
+  k.disabled = true; k.textContent = "Prüfe ...";
+  try {
+    const teile = await api("bericht");
+    const zeit = t => t.replace(/<t:(\d+):f>/g, (_, s) => new Date(s * 1000).toLocaleString("de-DE", {dateStyle: "medium", timeStyle: "short"}));
+    ziel.replaceChildren(...teile.map(t => el("div", {}, el("h3", {style: "font-size:1rem"}, t.name),
+      el("ul", {className: "zeilen"}, ...t.zeilen.map(z => el("li", {}, zeit(z)))))));
+  } catch (f) { ziel.replaceChildren(el("p", {className: "leise"}, f.message)); }
+  k.disabled = false; k.textContent = "Jetzt prüfen";
+};
+
+/* ---------- Einstellungen ---------- */
+const zeilenAus = id => [...$(id).querySelectorAll(".dienst")].map(z => { const [n, a] = z.querySelectorAll("input"); return {name: n.value.trim(), adresse: a.value.trim()}; })
+  .filter(d => d.name || d.adresse);
+function dienstzeile(d = {name: "", adresse: ""}) {
+  const z = el("div", {className: "dienst"},
+    el("input", {value: d.name, placeholder: "Name", maxLength: 40, "aria-label": "Name"}),
+    el("input", {value: d.adresse, placeholder: "http://...", maxLength: 200, "aria-label": "Adresse"}),
+    el("button", {type: "button", onclick: () => z.remove()}, "Entfernen"));
+  return z;
+}
+for (const [knopf, liste] of [["dienstneu", "e-dienste"], ["linkneu", "e-links"]])
+  $(knopf).onclick = () => { const z = dienstzeile(); $(liste).append(z); z.querySelector("input").focus(); };
+async function ladeEinstellungen() {
+  const m = $("e-meldung"); m.textContent = "";
+  try {
+    const d = await api("einstellungen");
+    $("e-name").value = d.name; $("e-platte").value = d.platte; $("e-ram").value = d.ram; $("e-stunde").value = d.stunde; $("e-temperatur").value = d.temperatur;
+    $("e-links").replaceChildren(...d.links.map(dienstzeile));
+    $("e-dienste").replaceChildren(...d.dienste.map(dienstzeile));
+  } catch (f) { m.style.color = ""; m.textContent = f.message; }
+}
+$("einstellungen").querySelector("form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const m = $("e-meldung"), k = e.submitter; m.textContent = ""; if (k) k.disabled = true;
+  try {
+    await api("einstellungen", {name: $("e-name").value, platte: $("e-platte").value, ram: $("e-ram").value, stunde: $("e-stunde").value, temperatur: $("e-temperatur").value,
+      dienste: zeilenAus("e-dienste"), links: zeilenAus("e-links")});
+    m.style.color = "var(--gut)"; m.textContent = "Gespeichert. Gilt ab sofort."; laden();
+  } catch (f) { m.style.color = ""; m.textContent = f.message; }
+  if (k) k.disabled = false;
+});
+
+/* ---------- Aussehen ---------- */
+const FARBEN = [["", "Neutral"], ["#5b9dff", "Blau"], ["#2fb98a", "Grün"], ["#f0a33a", "Orange"], ["#f0696f", "Rot"], ["#b48cf2", "Violett"]];
+function zeigeAussehen() {
+  const a = aussehen(), setze = neu => { try { localStorage.setItem("aussehen", JSON.stringify({...a, ...neu})); } catch {} zeigeAussehen(); };
+  for (const k of $("modus").children) { k.setAttribute("aria-pressed", k.dataset.modus === (a.modus || "dunkel")); k.onclick = () => setze({modus: k.dataset.modus}); }
+  $("farben").replaceChildren(...FARBEN.map(([f, name]) => { const k = el("button", {title: name, "aria-label": "Farbe " + name, onclick: () => setze({farbe: f})}); k.style.background = f || "var(--leise)"; k.setAttribute("aria-pressed", f === (a.farbe || "")); return k; }));
+}
+zeigeAussehen();
+
+/* ---------- Protokoll ---------- */
+async function ladeProtokoll() {
+  const ziel = $("ereignisse");
+  try {
+    const liste = await api("protokoll");
+    ziel.replaceChildren(...(liste.length ? liste.map(([zeit, art, text]) => el("div", {className: "ereignis " + art},
+      el("span", {className: "leise zahl"}, new Date(zeit * 1000).toLocaleString("de-DE", {day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit"})), el("span", {}, text)))
+      : [el("p", {className: "leise", style: "padding:16px 0"}, "Noch keine Einträge.")]));
+  } catch (f) { ziel.replaceChildren(el("p", {className: "leise", style: "padding:16px 0"}, f.message)); }
+}
+
+/* ---------- Discord ---------- */
+function melde(id, text, gut) { const m = $(id); m.style.color = gut ? "var(--gut)" : ""; m.textContent = text; }
+async function ladeDiscord() {
+  melde("d-meldung", "");
+  try {
+    const d = await api("discord"), wahl = k => el("option", {value: k.id}, k.name), bisher = $("d-kanal").value;
+    $("d-warnkanal").replaceChildren(el("option", {value: ""}, "Aus"), ...d.kanaele.filter(k => k.daheim).map(wahl)); $("d-warnkanal").value = d.warnkanal;
+    $("d-heim").replaceChildren(...(d.heim ? [] : [el("option", {value: ""}, "Bitte auswählen")]), ...d.server.map(wahl)); $("d-heim").value = d.heim;
+    $("d-einladung").href = d.einladung; $("d-intent").hidden = d.beitritte;
+    $("d-kanal").replaceChildren(...d.kanaele.map(wahl)); if (bisher) $("d-kanal").value = bisher;
+  } catch (f) { melde("d-meldung", f.message); }
+}
+$("d-heimknopf").onclick = async () => {
+  const wahl = $("d-heim"), name = wahl.selectedOptions[0]?.textContent;
+  if (!wahl.value || !await frage("Heimserver ändern?", `Homelab-Daten sind dann nur noch auf ${name} zu sehen. Warnungen und Live-Anzeige musst du dort neu einschalten, falls der Server wechselt.`, "Übernehmen")) return;
+  try { await api("discord/heim", {server: wahl.value}); await ladeDiscord(); melde("d-heimmeldung", `${name} ist der Heimserver.`, true); }
+  catch (f) { melde("d-heimmeldung", f.message); }
+};
+$("d-warnen").onclick = async () => {
+  try { await api("discord/warnungen", {kanal: $("d-warnkanal").value}); melde("d-meldung", $("d-warnkanal").value ? "Warnungen sind eingeschaltet." : "Warnungen sind aus.", true); laden(); }
+  catch (f) { melde("d-meldung", f.message); }
+};
+$("d-form").addEventListener("submit", async e => {
+  e.preventDefault(); const k = $("d-form").querySelector("button"); k.disabled = true;
+  try { await api("discord/nachricht", {kanal: $("d-kanal").value, text: $("d-text").value}); $("d-text").value = ""; melde("d-meldung", "Gesendet.", true); }
+  catch (f) { melde("d-meldung", f.message); }
+  k.disabled = false;
+});
+
+/* ---------- Sounds ---------- */
+async function ladeSounds(neuer) {
+  try {
+    const {befehle, sounds, pause} = await api("sounds"), wahl = $("s-befehl"), bisher = neuer || wahl.value;
+    wahl.replaceChildren(...befehle.map(b => el("option", {value: b}, "/" + b)));
+    if (befehle.includes(bisher)) wahl.value = bisher;
+    if (document.activeElement !== $("s-pause")) $("s-pause").value = pause;
+    const zeile = s => el("div", {className: "eintrag"},
+      el("div", {}, el("div", {}, s.name), el("div", {className: "leise zahl"}, zahl(s.dauer, 1) + " Sekunden")),
+      el("div", {className: "knoepfe"},
+        el("button", {onclick: () => spiele(s.id)}, "Anhören"),
+        el("button", {onclick: async () => {
+          if (!await frage(`${s.name} löschen?`, "Der Sound ist dann auf allen Discord-Servern weg.", "Löschen")) return;
+          try { await api("sounds/loeschen", {id: s.id}); } catch (f) { melde("s-meldung", f.message); }
+          ladeSounds();
+        }}, "Löschen")));
+    $("s-liste").replaceChildren(...befehle.map(b => {
+      const eigene = sounds.filter(s => s.befehl === b);
+      return el("div", {}, el("div", {className: "zeile", style: "margin-bottom:8px"}, el("h3", {style: "font-size:1rem"}, "/" + b),
+        el("button", {onclick: async () => {
+          if (!await frage(`/${b} löschen?`, eigene.length ? `Der Befehl und seine Sounds (${eigene.length}) sind dann auf allen Discord-Servern weg.` : "Der Befehl verschwindet auf allen Discord-Servern.", "Löschen")) return;
+          try { await api("sounds/befehl", {aktion: "loeschen", name: b}); melde("s-meldung", `/${b} ist gelöscht.`, true); } catch (f) { melde("s-meldung", f.message); }
+          ladeSounds();
+        }}, "Befehl löschen")), el("div", {className: "liste"},
+        ...(eigene.length ? eigene.map(zeile) : [el("p", {className: "leise", style: "padding:12px 0"}, "Noch keine Sounds.")])));
+    }));
+  } catch (f) { melde("s-meldung", f.message); }
+}
+let ton;
+function spiele(id) {
+  if (ton) ton.pause();
+  ton = new Audio("/api/sounds/" + id);
+  ton.play().catch(() => melde("s-meldung", "Dein Browser kann das nicht abspielen. In Discord geht es trotzdem."));
+}
+$("s-datei").onchange = () => {
+  const d = $("s-datei").files[0];
+  if (d && !$("s-name").value) $("s-name").value = d.name.replace(/\.[^.]+$/, "").slice(0, 40);
+};
+$("s-befehlneu").onclick = async () => {
+  const k = $("s-befehlneu"); k.disabled = true;
+  try { const {name} = await api("sounds/befehl", {aktion: "neu", name: $("s-befehlname").value}); $("s-befehlname").value = ""; await ladeSounds(name); melde("s-meldung", `/${name} ist angelegt. Lade jetzt einen Sound dafür hoch.`, true); }
+  catch (f) { melde("s-meldung", f.message); }
+  k.disabled = false;
+};
+$("s-befehlname").onkeydown = e => { if (e.key === "Enter") $("s-befehlneu").click(); };
+$("s-pauseneu").onclick = async () => {
+  try { await api("sounds/pause", {sekunden: $("s-pause").value}); melde("s-meldung", "Wartezeit gespeichert. Gilt ab sofort.", true); }
+  catch (f) { melde("s-meldung", f.message); }
+};
+$("s-neu").onclick = async () => {
+  const datei = $("s-datei").files[0], name = $("s-name").value.trim(), befehl = $("s-befehl").value, k = $("s-neu");
+  if (!datei || !name) return melde("s-meldung", "Wähle eine Datei und gib einen Namen ein.");
+  k.disabled = true; melde("s-meldung", "Wandle um ...", true);
+  try { await api(`sounds?befehl=${befehl}&name=${encodeURIComponent(name)}`, datei); $("s-datei").value = $("s-name").value = ""; melde("s-meldung", `${name} ist da. In Discord: /${befehl}`, true); ladeSounds(); }
+  catch (f) { melde("s-meldung", f.message); }
+  k.disabled = false;
+};
+
+/* ---------- Updates für den Pi ---------- */
+let piTakt;
+async function ladePi() {
+  clearTimeout(piTakt);
+  let d;
+  try { d = await api("pi"); }
+  catch (f) { $("p-stand").textContent = f.message; if (seite === "einstellungen" && !$("app").hidden) piTakt = setTimeout(ladePi, 10000); return; }
+  $("p-pruefen").hidden = !d.eingerichtet;
+  if (!d.eingerichtet) { $("p-stand").textContent = "Noch nicht eingerichtet. Führe install-pi.sh auf dem Pi aus."; $("p-installieren").hidden = true; return; }
+  const e = d.ergebnis, wann = e.zeit ? new Date(e.zeit * 1000).toLocaleString("de-DE", {dateStyle: "medium", timeStyle: "short"}) : "";
+  $("p-stand").textContent = d.laeuft === "installieren" ? "Updates werden installiert. Das dauert ein paar Minuten, zieh jetzt nicht den Stecker."
+    : d.laeuft ? "Suche nach Updates ..." : e.ok === false ? (e.aktion === "installieren" ? "Die Installation ist fehlgeschlagen." : "Die Suche ist fehlgeschlagen.")
+    : (d.anzahl ? `Verfügbar: ${d.anzahl}.` : e.zeit ? "Der Pi ist aktuell." : "Es wurde noch nicht gesucht.") + (d.neustart ? " Ein Neustart ist nötig, damit alles wirkt." : "");
+  $("p-zeit").textContent = !d.laeuft && wann ? (e.aktion === "installieren" ? "Zuletzt installiert: " : "Zuletzt gesucht: ") + wann : "";
+  $("p-installieren").hidden = !d.pakete.length; $("p-pruefen").disabled = !!d.laeuft;
+  $("p-liste").hidden = !d.pakete.length;
+  $("p-liste").querySelector("ul").replaceChildren(...d.pakete.map(p => el("li", {}, `${p.name}: ${p.alt} → ${p.neu}` + (p.sicherheit ? " (Sicherheit)" : ""))));
+  $("p-fehler").hidden = d.laeuft || !d.fehlertext; $("p-fehler").textContent = d.fehlertext;
+  if (d.laeuft && seite === "einstellungen") piTakt = setTimeout(ladePi, 3000);
+}
+async function piAktion(aktion, schein) {
+  melde("p-meldung", "");
+  try { await api("pi", {aktion}, schein); setTimeout(ladePi, 500); } catch (f) { melde("p-meldung", f.message); }
+}
+$("p-pruefen").onclick = () => piAktion("pruefen");
+$("p-installieren").onclick = async () => {
+  const schein = await freigabeHolen("Updates installieren?", "Der Bot läuft dabei weiter. Zieh in der Zeit nicht den Stecker.", "Installieren");
+  if (schein) piAktion("installieren", schein);
+};
+
+/* ---------- Gerät und Update ---------- */
+$("u-start").onclick = async () => {
+  const datei = $("u-datei").files[0], k = $("u-start");
+  if (!datei) return melde("u-meldung", "Wähle zuerst die ZIP-Datei aus.");
+  const schein = await freigabeHolen("Update einspielen?", `${datei.name} ersetzt die laufende Version. Nimm nur Dateien, deren Herkunft du kennst.`, "Update einspielen");
+  if (!schein) return;
+  k.disabled = true; melde("u-meldung", "Prüfe die neue Version. Das kann ein paar Minuten dauern ...", true);
+  try { await api("update", datei, schein); melde("u-meldung", "Eingespielt. Der Bot startet neu, die Seite lädt gleich neu.", true); setTimeout(() => location.reload(), 30000); }
+  catch (f) { melde("u-meldung", f.message); }
+  k.disabled = false;
+};
+for (const [id, aktion, titel, text, ja] of [
+  ["g-bot", "bot", "Bot neu starten?", "Bot und Weboberfläche sind etwa 30 Sekunden weg.", "Bot neu starten"],
+  ["g-pi", "pi", "Raspberry Pi neu starten?", "Alles auf dem Pi ist ein bis zwei Minuten weg.", "Pi neu starten"]])
+  $(id).onclick = async () => {
+    const schein = await freigabeHolen(titel, text, ja);
+    if (!schein) return;
+    try { await api("geraet", {aktion}, schein); melde("g-meldung", "Startet neu. Die Seite kommt von selbst wieder.", true); }
+    catch (f) { melde("g-meldung", f.message); }
+  };
+
+api("uebersicht").then(starten, () => { if ($("login").hidden) zeigeLogin(); });
+</script>
+</body>
+</html>

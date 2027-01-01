@@ -1,0 +1,13 @@
+# Geheimes und persönliche Daten nie hochladen
+.env
+*.json
+!version.json
+*.db
+*.db-journal
+*.neu
+sounds/
+sicherungen/
+vorher/
+.venv/
+__pycache__/
+*.zip

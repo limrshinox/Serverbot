@@ -1,0 +1,29 @@
+# Token deines Bots direkt hinter das = einfuegen, ohne Leerzeichen.
+# Niemandem zeigen: Wer den Token hat, steuert deinen Bot.
+DISCORD_TOKEN=
+
+# Name, der in Discord angezeigt wird
+SERVER_NAME=Mein Server
+
+# Optional: Dienste, die geprueft werden sollen, mit ; getrennt.
+# Beispiel: DIENSTE=Jellyfin=http://192.168.178.50:8096; XPenology=http://192.168.178.51:5000
+DIENSTE=
+
+# Erst ausfuellen, wenn der Proxmox-Server laeuft (siehe ANLEITUNG.md).
+# Solange PROXMOX_URL leer ist, zeigt der Bot die Werte dieses PCs.
+PROXMOX_URL=
+PROXMOX_NODE=
+PROXMOX_TOKEN=
+PROXMOX_FINGERPRINT=
+
+# Ab wie viel Prozent gewarnt wird und wann der Morgenbericht kommt (volle Stunde)
+WARN_PLATTE=90
+WARN_RAM=90
+WARN_TEMP=80
+BERICHT_STUNDE=8
+
+# Optional: Ausfall-Waechter von healthchecks.io (siehe ANLEITUNG.md)
+WAECHTER_URL=
+
+# Optional: Name des Proxmox-Speichers fuer /backup. Leer = der mit dem meisten Platz
+BACKUP_SPEICHER=
