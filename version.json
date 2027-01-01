@@ -1,8 +1,7 @@
 {
-  "version": "1.2",
+  "version": "1.3",
   "neu": [
-    "Funktionen pro Discord-Server ein- und ausschalten (Weboberfläche, Discord)",
-    "Ausgeschaltete Befehle verschwinden auf dem Server ganz",
-    "Unter der Haube: Der Bot ist jetzt in übersichtliche Teile aufgeteilt"
+    "USB-Stick in /status, Live-Anzeige und Übersicht, mit Zeitpunkt der letzten Sicherung",
+    "Warnung in Discord, wenn der Stick fehlt oder voll ist"
   ]
 }

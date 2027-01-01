@@ -1,6 +1,7 @@
 """Overwatch, Discord-Bot für ein Homelab. Startet den Bot.
 
-Aufbau: konfig (Einstellungen), datenbank, pve (Werte vom Server), ueberwachung (Warnungen),
+Aufbau: konfig (Einstellungen), datenbank, pve (Werte vom Server),
+laufwerke (USB-Stick), ueberwachung (Warnungen),
 kern (der Bot selbst), homelab, moderation, gemeinschaft und soundbefehle (die Befehle),
 web (Weboberfläche), sicherung, versionen und ruecknahme (Updates).
 """
@@ -16,7 +17,7 @@ import datenbank
 import konfig
 import ruecknahme
 
-VERSION = "1.2"  # muss hier stehen, die Update-Funktion liest sie aus dieser Datei
+VERSION = "1.3"  # muss hier stehen, die Update-Funktion liest sie aus dieser Datei
 konfig.VERSION = VERSION
 
 

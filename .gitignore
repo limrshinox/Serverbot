@@ -2,6 +2,8 @@
 .env
 *.json
 !version.json
+!.claude/settings.json
+.claude/settings.local.json
 *.db
 *.db-journal
 *.neu

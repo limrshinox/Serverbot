@@ -32,6 +32,7 @@ import datenbank
 import homelab
 import kern
 import konfig
+import laufwerke
 import pve
 import raspberry
 import sicherung
@@ -272,6 +273,12 @@ class Web:
                 for s in speicher
                 if s["storage"] != "local" and s.get("active") and s.get("total")
             ]
+        extra = await laufwerke.stand()
+        daten["platten"] += [
+            {"name": x.name, "belegt": x.belegt, "gesamt": x.gesamt} for x in extra.laufwerke if x.gesamt
+        ]
+        if extra.fehlt:
+            probleme.append("USB-Stick für die Sicherungen ist nicht da")
         for platte in daten["platten"]:
             if platte["belegt"] / platte["gesamt"] * 100 >= konfig.WARN_PLATTE:
                 probleme.append(f"{platte['name']} fast voll")

@@ -10,6 +10,7 @@ import discord
 
 import datenbank
 import konfig
+import laufwerke
 import pve
 
 
@@ -92,6 +93,18 @@ async def baue_anzeige(session: aiohttp.ClientSession) -> discord.Embed:
             name="Systemplatte",
             value=text_speicher(s.platte_belegt, s.platte_gesamt),
             inline=False,
+        )
+
+    extra = await laufwerke.stand()
+    for laufwerk in extra.laufwerke:
+        text = text_speicher(laufwerk.belegt, laufwerk.gesamt)
+        if laufwerk.letzte_sicherung is not None:
+            zeit = laufwerk.letzte_sicherung
+            text += f"\nLetzte Sicherung: {f'<t:{int(zeit)}:R>' if zeit else 'noch keine'}"
+        anzeige.add_field(name=laufwerk.name, value=text, inline=False)
+    if extra.fehlt:
+        anzeige.add_field(
+            name="USB-Stick", value="⚠️ Nicht da, es wird nur auf die SD-Karte gesichert.", inline=False
         )
 
     ergebnisse = await dienste

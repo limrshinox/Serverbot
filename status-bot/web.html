@@ -394,8 +394,8 @@ async function laden() {
   if (d.online) {
     werte.push(wert("Prozessor", d.cpu, zahl(d.cpu) + " %", 101));
     werte.push(wert("Arbeitsspeicher", d.ram.belegt / d.ram.gesamt * 100, menge(d.ram), d.grenzen.ram));
-    for (const p of d.platten) werte.push(wert(p.name, p.belegt / p.gesamt * 100, menge(p), d.grenzen.platte));
   }
+  for (const p of d.platten) werte.push(wert(p.name, p.belegt / p.gesamt * 100, menge(p), d.grenzen.platte));
   if (d.geraet.temperatur !== null) werte.push(wert(`Temperatur ${d.geraet.name}`, d.geraet.temperatur, zahl(d.geraet.temperatur) + " °C", d.grenzen.temperatur));
   $("werte").replaceChildren(...werte);
   const links = JSON.stringify(d.links);

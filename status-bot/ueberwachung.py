@@ -13,6 +13,7 @@ import discord
 import darstellung
 import datenbank
 import konfig
+import laufwerke
 import pve
 
 
@@ -103,6 +104,21 @@ async def pruefe_werte(session: aiohttp.ClientSession, warn: Warnungen) -> None:
             f"**{socket.gethostname()}** ist {grad:.0f} °C heiß.",
             f"**{socket.gethostname()}** ist wieder bei {grad:.0f} °C.",
         )
+    extra = await laufwerke.stand()
+    warn.melde(
+        "stick",
+        extra.fehlt,
+        "Der **USB-Stick** für die Sicherungen ist nicht da.",
+        "Der **USB-Stick** ist wieder da.",
+    )
+    for laufwerk in extra.laufwerke:
+        warn.melde_prozent(
+            f"laufwerk:{laufwerk.ort}",
+            laufwerk.name,
+            laufwerk.belegt / max(laufwerk.gesamt, 1) * 100,
+            konfig.WARN_PLATTE,
+        )
+
     ergebnisse = await asyncio.gather(*(pve.dienst_laeuft(session, url) for _, url in konfig.DIENSTE))
     for (name, _), laeuft in zip(konfig.DIENSTE, ergebnisse):
         warn.melde(f"dienst:{name}", not laeuft, f"**{name}** antwortet nicht.", f"**{name}** läuft wieder.")

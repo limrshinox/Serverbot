@@ -6,10 +6,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "status-bot"))
-import bot, darstellung, datenbank, gemeinschaft, homelab, kern, konfig, meldungen, moderation  # noqa: E401, E402
+import bot, darstellung, datenbank, gemeinschaft, homelab, kern, konfig, laufwerke, meldungen, moderation  # noqa: E401, E402
 import pve, raspberry, ruecknahme, soundbefehle, ueberwachung, versionen  # noqa: E401, E402
 
-MODULE = [kern, konfig, datenbank, meldungen, pve, darstellung, ueberwachung, raspberry, homelab,
+MODULE = [kern, konfig, datenbank, meldungen, pve, darstellung, ueberwachung, raspberry, laufwerke, homelab,
           moderation, gemeinschaft, soundbefehle, versionen, ruecknahme, bot]
 
 
