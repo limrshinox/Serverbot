@@ -6,6 +6,10 @@ from unittest.mock import AsyncMock, MagicMock
 sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
 import discord, bot as b
 G=2**30; now=int(time.time())
+class _N:
+    def read_text(s,**k): raise OSError
+    def write_text(s,*a,**k): pass
+b.BEFEHLSDATEI=_N()
 async def main():
     b.bot.heim_id=1
     b.VERLAUFDATEI=Path(tempfile.mkdtemp())/"v.db"; b.eigene_temperatur=lambda: grad[0]; grad=[50]

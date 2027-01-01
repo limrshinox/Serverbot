@@ -17,6 +17,10 @@ print(lauf("installieren")); assert lauf("pruefen")[1]["ok"]
 c,e,p=lauf("installieren",KAPUTT=" upgrade"); assert c==100 and not e["ok"] and "kaputt" in p
 c,e,p=lauf("installieren",KAPUTT=" update"); assert not e["ok"] and " upgrade" not in p
 assert subprocess.run(["bash",str(D/"ow"),"boese"]).returncode==2
+class _N:
+    def read_text(s,**k): raise OSError
+    def write_text(s,*a,**k): pass
+b.BEFEHLSDATEI=_N()
 async def main():
     b.bot.heim_id=1
     b.VERLAUFDATEI=D/"v.db"; b.WARNDATEI=D/"w.json"; b.PI_ORDNER=D/"lib"

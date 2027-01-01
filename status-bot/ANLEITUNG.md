@@ -37,7 +37,7 @@ Am besten läuft der Bot auf einem Raspberry Pi. Dann bleibt er online, wenn der
 
    ```
    ssh BENUTZER@IP-DES-PI "mkdir -p status-bot"
-   scp .env bot.py web.py web.html requirements.txt env-vorlage.txt install-pi.sh BENUTZER@IP-DES-PI:status-bot/
+   scp .env bot.py web.py sicherung.py web.html requirements.txt env-vorlage.txt install-pi.sh BENUTZER@IP-DES-PI:status-bot/
    ```
 
 3. Auf dem Pi einrichten:
@@ -84,8 +84,11 @@ Im Browser `http://IP-DES-PI:8080` öffnen. Sie zeigt Übersicht, Verlauf, Conta
 - Das Passwort fragt `install-pi.sh` beim ersten Mal ab. Ändern: `cd ~/status-bot && .venv/bin/python web.py`, danach `sudo systemctl restart status-bot`. Dabei werden alle Geräte abgemeldet.
 - Sie antwortet nur Geräten im Heimnetz und über Tailscale. Keine Portfreigabe im Router einrichten: Die Verbindung ist im Heimnetz nicht verschlüsselt.
 - Nach fünf falschen Passwörtern ist das Gerät für fünf Minuten gesperrt.
-- **Updates:** Unter "Einstellungen > Bot aktualisieren" die neue ZIP auswählen, die CMD ist nicht mehr nötig. Nur ZIP-Dateien aus vertrauenswürdiger Quelle nehmen, denn sie enthalten Programmcode.
-- Startet der Bot nach einem Update nicht mehr, kommt die vorherige Version so zurück: `cp ~/status-bot/vorher/* ~/status-bot/ && sudo systemctl restart status-bot`
+- **Updates:** Der Bot sucht alle sechs Stunden auf GitHub nach einer neuen Version und meldet sie im Warnkanal. Installiert wird sie erst per Knopf unter "Einstellungen > Bot aktualisieren". Alternativ geht dort weiterhin eine ZIP-Datei.
+- **Kaputte Updates:** Stürzt eine neue Version nach dem Einspielen mehrmals ab, kommt die vorherige von selbst zurück. Von Hand: `cp ~/status-bot/vorher/* ~/status-bot/ && rm -f ~/status-bot/update.json && sudo systemctl restart status-bot`
+- **Fehler:** Unter "Protokoll" steht eine Liste technischer Fehler mit Details.
+- **Sicherung:** Jede Nacht nach 3 Uhr legt der Bot eine Sicherung im Ordner `sicherungen` ab und behält die letzten sieben. Auf Wunsch kommt eine Kopie in einen zweiten Ordner, zum Beispiel auf einen USB-Stick. Discord-Token, Proxmox-Token, Wächter-Adresse und das Passwort der Weboberfläche sind nicht dabei.
+- **Neue SD-Karte:** Bot wie oben installieren, Token eintragen, dann unter "Einstellungen > Sicherung" die Sicherung wiederherstellen.
 - **Raspberry Pi aktualisieren:** Der Pi sucht jeden Morgen selbst nach Updates. Installiert wird erst per Knopf unter "Einstellungen". Ist der Warnkanal eingestellt, meldet der Bot Sicherheitsupdates sofort und alle anderen höchstens einmal pro Woche.
 - Ein Wechsel auf eine neue Hauptversion von Raspberry Pi OS geht darüber nicht. Dafür die SD-Karte neu schreiben.
 - Neustart und Update fragen das Passwort noch einmal ab.

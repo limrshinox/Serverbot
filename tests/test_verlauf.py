@@ -4,6 +4,10 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
 import bot as b
+class _N:
+    def read_text(s,**k): raise OSError
+    def write_text(s,*a,**k): pass
+b.BEFEHLSDATEI=_N()
 async def main():
     b.VERLAUFDATEI=Path(tempfile.mkdtemp())/"v.db"
     i=MagicMock(); i.response.defer=AsyncMock(); i.followup.send=AsyncMock()

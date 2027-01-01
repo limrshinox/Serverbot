@@ -11,6 +11,10 @@ def ton(f,*a): subprocess.run([get_ffmpeg_exe(),"-v","error","-f","lavfi","-i",*
 def I(perm=discord.Permissions.all(),u=1):
     i=MagicMock(); i.permissions=perm; i.user.id=u; i.channel_id=77
     i.response.send_message=AsyncMock(); i.response.defer=AsyncMock(); i.followup.send=AsyncMock(); i.delete_original_response=AsyncMock(); return i
+class _N:
+    def read_text(s,**k): raise OSError
+    def write_text(s,*a,**k): pass
+b.BEFEHLSDATEI=_N()
 async def main():
     C={n:b.sound_befehl(n) for n in ("aidaa","uganda")}; b.aidaa=C["aidaa"]; ug=C["uganda"]
     h0=b.sound_hinzufuegen; b.sound_hinzufuegen=lambda n,q,x="aidaa": h0(n,q,x)
@@ -41,7 +45,7 @@ async def main():
     i=I(u=5); await b.aidaa.callback(i,"gibtsnicht"); assert "gibt es nicht" in i.response.send_message.call_args.args[0]
     # Befehle anlegen, loeschen, Wartezeit
     B=b.bot; B.tree.sync=AsyncMock(); vorher={c.name for c in B.tree.get_commands()}
-    assert await b.soundbefehl_anlegen(" /Fanfäre ")=="fanfäre" and B.tree.get_command("fanfäre") and B.tree.sync.await_count==1
+    assert await b.soundbefehl_anlegen(" /Fanfäre ")==("fanfäre",True) and B.tree.get_command("fanfäre") and B.tree.sync.await_count==1
     for n in ("fanfäre","kick","backup","container-stop","a b","","x"*33,"<b>"):
         try: await b.soundbefehl_anlegen(n); assert 0,n
         except ValueError as x: pass
@@ -53,6 +57,12 @@ async def main():
         try: await f(n); assert 0
         except ValueError as x: print(" ",x)
     assert b.sound_einstellungen()["befehle"]==["aidaa","uganda"] and not B.tree.get_command("neu")
+    # FRIST: traege Anmeldung
+    warte=asyncio.Event()
+    async def lahm(**k): await warte.wait()
+    B.tree.sync=lahm; echt=b.anmelden_mit_frist; b.anmelden_mit_frist=lambda: echt(0.1)
+    assert await b.soundbefehl_anlegen("lahm")==("lahm",False) and "lahm" in b.sound_einstellungen()["befehle"] and len(B.hintergrund)==1
+    warte.set(); await asyncio.sleep(.05); assert not B.hintergrund; await b.soundbefehl_loeschen("lahm"); b.anmelden_mit_frist=echt
     b.sound_einstellungen_schreiben(pause=0); 
     for _ in(1,2): i=I(u=30); await b.aidaa.callback(i); i.delete_original_response.assert_awaited()
     b.sound_einstellungen_schreiben(pause=60); i=I(u=30); await b.aidaa.callback(i); print(" ",i.response.send_message.call_args.args[0]); b.sound_einstellungen_schreiben(pause=0)

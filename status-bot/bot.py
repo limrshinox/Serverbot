@@ -7,8 +7,10 @@ Mit Proxmox-Angaben fragt er die Werte direkt beim Proxmox-Server ab.
 import array
 import asyncio
 import base64
+import hashlib
 import io
 import json
+import logging
 import os
 import random
 import re
@@ -18,6 +20,7 @@ import socket
 import sqlite3
 import sys
 import time
+import traceback
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -32,9 +35,13 @@ from discord.ext import tasks
 from dotenv import load_dotenv
 from yarl import URL
 
+import sicherung
 import web
 
 ORDNER = Path(__file__).resolve().parent
+VERSION = "1.1"
+VERSION_ADRESSE = "https://raw.githubusercontent.com/limrshinox/Serverbot/main/version.json"
+
 MERKDATEI = ORDNER / "live.json"  # merkt sich, welche Live-Nachrichten es gibt
 WARNDATEI = ORDNER / "warnungen.json"  # merkt sich Warnkanal und offene Warnungen
 
@@ -42,6 +49,8 @@ load_dotenv(ORDNER / ".env", encoding="utf-8-sig")
 HEIMDATEI = ORDNER / "heim.json"  # der Discord-Server, der die Homelab-Daten sehen darf
 SERVERDATEI = ORDNER / "server.json"  # Begrüßung, Auto-Rolle und Mod-Protokoll je Server
 SOUNDORDNER = ORDNER / "sounds"  # umgewandelte Sounds und ihre Liste
+BEFEHLSDATEI = ORDNER / "befehle.json"  # was zuletzt bei Discord angemeldet wurde
+UPDATEDATEI = ORDNER / "update.json"  # gibt es nur, bis ein Update sich bewährt hat
 VERLAUFDATEI = ORDNER / "verlauf.db"  # Messwerte der letzten Tage
 
 
@@ -228,7 +237,7 @@ async def baue_anzeige(session: aiohttp.ClientSession) -> discord.Embed:
     try:
         s = await hole_status(session)
     except Exception as fehler:  # der Bot soll bei jedem Abfragefehler weiterlaufen
-        print(f"Serverabfrage fehlgeschlagen: {type(fehler).__name__}: {fehler}")
+        hinweis(f"Serverabfrage fehlgeschlagen: {type(fehler).__name__}: {fehler}")
         anzeige = discord.Embed(
             title=f"🔴 {SERVER_NAME}",
             description="Der Server antwortet nicht.",
@@ -282,6 +291,7 @@ class Warnungen:
         self.befunde: list[str] = []  # Probleme aus dem letzten Morgenbericht
         self.zaehler: dict[str, int] = {}
         self.pi_gemeldet: float = 0  # wann zuletzt auf Pi-Updates hingewiesen wurde
+        self.version_gemeldet = ""
         self.pi_sicherheit: list[str] = []  # schon gemeldete Sicherheitsupdates
 
     def laden(self) -> None:
@@ -299,6 +309,7 @@ class Warnungen:
         self.befunde = daten.get("befunde", [])
         self.pi_gemeldet = daten.get("pi_gemeldet", 0)
         self.pi_sicherheit = daten.get("pi_sicherheit", [])
+        self.version_gemeldet = daten.get("version_gemeldet", "")
 
     def speichern(self) -> None:
         daten = {
@@ -309,6 +320,7 @@ class Warnungen:
             "befunde": self.befunde,
             "pi_gemeldet": self.pi_gemeldet,
             "pi_sicherheit": self.pi_sicherheit,
+            "version_gemeldet": self.version_gemeldet,
         }
         WARNDATEI.write_text(json.dumps(daten, ensure_ascii=False), encoding="utf-8")
 
@@ -365,7 +377,7 @@ async def pruefe_werte(session: aiohttp.ClientSession, warn: Warnungen) -> None:
         s = await hole_status(session)
         speicher = await proxmox(session, "GET", "storage") if PVE_URL else []
     except Exception as fehler:
-        print(f"Serverabfrage fehlgeschlagen: {type(fehler).__name__}: {fehler}")
+        hinweis(f"Serverabfrage fehlgeschlagen: {type(fehler).__name__}: {fehler}")
         s = None
     warn.melde(
         "server", s is None, f"**{SERVER_NAME}** antwortet nicht.", f"**{SERVER_NAME}** ist wieder da."
@@ -508,7 +520,7 @@ async def baue_bericht(
     probleme: list[str] = []
     for name, teil in zip(("Backups", "Festplatten", "Updates"), teile):
         if isinstance(teil, BaseException):
-            print(f"Bericht, {name}: {type(teil).__name__}: {teil}")
+            hinweis(f"Bericht, {name}: {type(teil).__name__}: {teil}")
             zeilen = ["❌ Konnte nicht abgefragt werden."]
             probleme.append(f"abfrage:{name}")
         else:
@@ -613,6 +625,9 @@ def verlauf_db() -> sqlite3.Connection:
         "CREATE TABLE IF NOT EXISTS verwarnungen "
         "(zeit REAL, server INTEGER, nutzer INTEGER, von TEXT, grund TEXT)"
     )
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS fehler (zeit REAL, anzahl INTEGER, text TEXT PRIMARY KEY, spur TEXT)"
+    )
     return db
 
 
@@ -652,6 +667,75 @@ def protokoll(art: str, text: str) -> None:
             db.execute("DELETE FROM ereignisse WHERE zeit < ?", (jetzt - 90 * 86400,))
     except sqlite3.Error as fehler:  # ein fehlender Eintrag darf nichts aufhalten
         print(f"Protokoll: {fehler}")
+
+
+def hinweis(text: str, spur: str = "") -> None:
+    """Gibt einen Fehler aus und merkt ihn sich für die Weboberfläche."""
+    for geheim in (TOKEN, PVE_TOKEN):
+        if geheim:
+            text, spur = text.replace(geheim, "***"), spur.replace(geheim, "***")
+    print(text if not spur else f"{text}\n{spur}")
+    try:
+        with closing(verlauf_db()) as db, db:
+            # gleiche Fehler zählen statt wiederholen
+            db.execute(
+                "INSERT INTO fehler VALUES (?, 1, ?, ?) ON CONFLICT(text) DO UPDATE "
+                "SET zeit = excluded.zeit, anzahl = anzahl + 1, spur = excluded.spur",
+                (time.time(), text[:500], spur[-4000:]),
+            )
+            db.execute(
+                "DELETE FROM fehler WHERE text NOT IN (SELECT text FROM fehler ORDER BY zeit DESC LIMIT 100)"
+            )
+    except sqlite3.Error as fehler:
+        print(f"Fehlerliste: {fehler}")
+
+
+def fehler_lesen() -> list[dict]:
+    with closing(verlauf_db()) as db:
+        zeilen = db.execute("SELECT zeit, anzahl, text, spur FROM fehler ORDER BY zeit DESC").fetchall()
+    return [dict(zip(("zeit", "anzahl", "text", "spur"), z)) for z in zeilen]
+
+
+def fehler_leeren() -> None:
+    with closing(verlauf_db()) as db, db:
+        db.execute("DELETE FROM fehler")
+
+
+class FehlerSammler(logging.Handler):
+    """Nimmt Warnungen von discord.py mit auf, zum Beispiel wenn Discord den Bot ausbremst."""
+
+    def emit(self, eintrag: logging.LogRecord) -> None:
+        spur = ""
+        if eintrag.exc_info and eintrag.exc_info[1]:
+            spur = "".join(traceback.format_exception(eintrag.exc_info[1]))
+        # Wartezeiten weglassen, damit gleiche Meldungen zusammenfallen
+        text = re.sub(r"\d+\.\d+", "…", eintrag.getMessage())
+        hinweis(f"discord.py: {text}", spur)
+
+
+async def befehl_gescheitert(interaction: discord.Interaction, wo: str, fehler: Exception) -> None:
+    """Antwortet verständlich, statt Discord „Anwendung reagiert nicht“ zeigen zu lassen."""
+    fehler = getattr(fehler, "original", fehler)
+    hinweis(
+        f"{wo}: {type(fehler).__name__}: {fehler}", "".join(traceback.format_exception(fehler))
+    )
+    text = "Da ist bei mir etwas schiefgegangen. Der Fehler steht in der Weboberfläche."
+    if interaction.type is discord.InteractionType.autocomplete:
+        return
+    try:
+        if interaction.response.is_done():
+            await interaction.followup.send(text, ephemeral=True)
+        else:
+            await interaction.response.send_message(text, ephemeral=True)
+    except discord.HTTPException:
+        pass
+
+
+class Ansicht(discord.ui.View):
+    """Knöpfe, die bei einem Fehler Bescheid geben."""
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception, item) -> None:
+        await befehl_gescheitert(interaction, f"Knopf {getattr(item, 'label', '')}", error)
 
 
 def protokoll_lesen(anzahl: int = 300) -> list[tuple[float, str, str]]:
@@ -758,6 +842,12 @@ class Befehlsbaum(app_commands.CommandTree):
             )
         return False
 
+    async def on_error(self, interaction: discord.Interaction, error: app_commands.AppCommandError) -> None:
+        if isinstance(error, app_commands.CheckFailure):
+            return  # interaction_check hat schon geantwortet
+        name = (interaction.data or {}).get("name", "?")
+        await befehl_gescheitert(interaction, f"/{name}", error)
+
 
 class StatusBot(discord.Client):
     def __init__(self) -> None:
@@ -772,6 +862,8 @@ class StatusBot(discord.Client):
         self.warn = Warnungen()
         self.besitzer_id: int | None = None  # nur diese Person darf neu starten
         self.gemeldet = False
+        self.hintergrund: set[asyncio.Task] = set()
+        self.neue_version: dict | None = None
         self.pi_stand = pi_ergebnis().get("zeit")
         self.web = None  # läuft nur, wenn ein Passwort festgelegt ist
         self.http_session: aiohttp.ClientSession | None = None
@@ -806,6 +898,8 @@ class StatusBot(discord.Client):
         self.warn.laden()
         self.aufzeichnen.start()
         self.pi_updates_melden.start()
+        self.version_melden.start()
+        self.nachts_sichern.start()
         if WAECHTER_URL:
             self.lebenszeichen.start()
         self.web = await web.starten(sys.modules[__name__], WEB_PORT)
@@ -826,6 +920,8 @@ class StatusBot(discord.Client):
         self.ueberwachen.cancel()
         self.aufzeichnen.cancel()
         self.pi_updates_melden.cancel()
+        self.version_melden.cancel()
+        self.nachts_sichern.cancel()
         self.lebenszeichen.cancel()
         if self.web:
             await self.web.cleanup()
@@ -847,6 +943,9 @@ class StatusBot(discord.Client):
                 else:
                     print("Heimserver bitte in der Weboberfläche unter Discord auswählen.")
             await self.befehle_anmelden()
+            aufgabe = asyncio.create_task(update_bestaetigen())
+            self.hintergrund.add(aufgabe)
+            aufgabe.add_done_callback(self.hintergrund.discard)
         print(f"Bot ist online als {self.user}.")
         if not self.guilds:
             print(f"\nDer Bot ist noch auf keinem Discord-Server. Einladen:\n{self.einladung()}\n")
@@ -875,6 +974,8 @@ class StatusBot(discord.Client):
         protokoll("system", f"Bot ist jetzt auf dem Discord-Server {server.name}")
         if self.heim_id is None and len(self.guilds) == 1:
             await self.heim_setzen(server.id)
+        elif server.id == self.heim_id:  # nach einem Rauswurf sind die Befehle dort weg
+            await anmelden(discord.Object(server.id), erzwingen=True)
 
     # ----- Einstellungen je Server und Beitritte -----
 
@@ -899,13 +1000,17 @@ class StatusBot(discord.Client):
             try:
                 await mitglied.add_roles(rolle, reason="Auto-Rolle")
             except discord.HTTPException as fehler:
-                print(f"Auto-Rolle auf {mitglied.guild.name}: {fehler}")
+                hinweis(f"Auto-Rolle auf {mitglied.guild.name}: {fehler}")
         kanal = mitglied.guild.get_channel(werte.get("willkommen_kanal") or 0)
         if kanal:
             try:
                 await kanal.send(**begruessung(mitglied, werte))
             except discord.HTTPException as fehler:
-                print(f"Begrüßung auf {mitglied.guild.name}: {fehler}")
+                hinweis(f"Begrüßung auf {mitglied.guild.name}: {fehler}")
+
+    async def on_error(self, event: str, *args, **kwargs) -> None:
+        fehler = sys.exc_info()[1]
+        hinweis(f"{event}: {type(fehler).__name__}: {fehler}", traceback.format_exc())
 
     async def on_guild_remove(self, server: discord.Guild) -> None:
         protokoll("system", f"Bot ist nicht mehr auf dem Discord-Server {server.name}")
@@ -938,10 +1043,13 @@ class StatusBot(discord.Client):
             for befehl in self.heim_befehle:
                 self.tree.add_command(befehl, guild=heim)
             try:
-                await self.tree.sync(guild=heim)
+                await anmelden(heim)
             except discord.HTTPException as fehler:
-                print(f"Befehle auf dem Heimserver nicht angemeldet: {fehler}")
-        await self.tree.sync()
+                hinweis(f"Befehle auf dem Heimserver nicht angemeldet: {fehler}")
+        try:
+            await anmelden()
+        except discord.HTTPException as fehler:
+            hinweis(f"Befehle nicht angemeldet: {fehler}")
 
     async def heim_setzen(self, server_id: int) -> None:
         alt = self.heim_id
@@ -954,9 +1062,9 @@ class StatusBot(discord.Client):
         if alt is not None and alt != server_id:
             self.tree.clear_commands(guild=discord.Object(alt))
             try:
-                await self.tree.sync(guild=discord.Object(alt))
+                await anmelden(discord.Object(alt))
             except discord.HTTPException as fehler:
-                print(f"Alte Befehle nicht entfernt: {fehler}")
+                hinweis(f"Alte Befehle nicht entfernt: {fehler}")
         await self.befehle_anmelden()
 
     @tasks.loop(minutes=1)
@@ -976,7 +1084,7 @@ class StatusBot(discord.Client):
                     del self.live[kanal_id]
                     self.speichern()
             except (discord.HTTPException, aiohttp.ClientError, OSError) as fehler:
-                print(f"Live-Anzeige nicht aktualisiert: {fehler}")
+                hinweis(f"Live-Anzeige nicht aktualisiert: {fehler}")
 
     @tasks.loop(minutes=1)
     async def lebenszeichen(self) -> None:
@@ -985,7 +1093,7 @@ class StatusBot(discord.Client):
             async with self.http_session.get(WAECHTER_URL) as antwort:
                 antwort.raise_for_status()
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as fehler:
-            print(f"Lebenszeichen nicht gesendet: {type(fehler).__name__}")
+            hinweis(f"Lebenszeichen nicht gesendet: {type(fehler).__name__}")
 
     @tasks.loop(minutes=1)
     async def aufzeichnen(self) -> None:
@@ -994,12 +1102,12 @@ class StatusBot(discord.Client):
             try:
                 await asyncio.to_thread(temperatur_speichern, grad)
             except sqlite3.Error as fehler:
-                print(f"Temperatur nicht gespeichert: {fehler}")
+                hinweis(f"Temperatur nicht gespeichert: {fehler}")
         try:
             s = await hole_status(self.http_session)
             await asyncio.to_thread(verlauf_speichern, s)
         except Exception as fehler:  # ein fehlender Messwert ist eine Lücke im Diagramm
-            print(f"Kein Messwert: {type(fehler).__name__}: {fehler}")
+            hinweis(f"Kein Messwert: {type(fehler).__name__}: {fehler}")
 
     @tasks.loop(minutes=30)
     async def pi_updates_melden(self) -> None:
@@ -1022,7 +1130,36 @@ class StatusBot(discord.Client):
             self.warn.pi_sicherheit = sicherheit
             self.warn.speichern()
         except Exception as fehler:  # beim nächsten Mal wieder versuchen
-            print(f"Pi-Updates: {type(fehler).__name__}: {fehler}")
+            hinweis(f"Pi-Updates: {type(fehler).__name__}: {fehler}")
+
+    @tasks.loop(hours=6)
+    async def version_melden(self) -> None:
+        try:
+            neu = await neue_version_suchen()
+            if not neu or neu["version"] == self.warn.version_gemeldet:
+                return
+            if not self.warn.kanal or not self.ist_daheim(self.warn.kanal):
+                return
+            zeilen = "".join(f"\n- {n}" for n in neu["neu"])
+            await self.get_partial_messageable(self.warn.kanal).send(
+                f"🆕 Version {neu['version']} von mir ist da.{zeilen}\n"
+                "Installieren kannst du sie in der Weboberfläche unter Einstellungen.",
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            self.warn.version_gemeldet = neu["version"]
+            self.warn.speichern()
+        except (aiohttp.ClientError, asyncio.TimeoutError):
+            pass  # GitHub ist mal nicht erreichbar, beim nächsten Mal wieder
+        except Exception as fehler:
+            hinweis(f"Versionssuche: {type(fehler).__name__}: {fehler}")
+
+    @tasks.loop(minutes=20)
+    async def nachts_sichern(self) -> None:
+        try:
+            if datetime.now().hour >= 3 and sicherung.letzte_automatische() < time.time() - 20 * 3600:
+                await asyncio.to_thread(sicherung.automatisch)
+        except Exception as fehler:
+            hinweis(f"Nächtliche Sicherung: {type(fehler).__name__}: {fehler}")
 
     def pi_ergebnis_protokollieren(self) -> None:
         ergebnis = pi_ergebnis()
@@ -1048,7 +1185,7 @@ class StatusBot(discord.Client):
                 await self.morgenbericht()
             await self.warnungen_senden()
         except Exception as fehler:  # die Überwachung darf nie ganz stehen bleiben
-            print(f"Überwachung: {type(fehler).__name__}: {fehler}")
+            hinweis(f"Überwachung: {type(fehler).__name__}: {fehler}")
 
     async def morgenbericht(self) -> None:
         anzeige, befunde = await baue_bericht(self.http_session, self.warn.letzter_bericht)
@@ -1071,12 +1208,13 @@ class StatusBot(discord.Client):
         try:
             await self.get_partial_messageable(self.warn.kanal).send(text)
         except (discord.NotFound, discord.Forbidden):
-            print("Ich darf im Warnkanal nicht schreiben. Bitte /warnungen neu einstellen.")
+            hinweis("Ich darf im Warnkanal nicht schreiben. Bitte /warnungen neu einstellen.")
             return
         # erst nach dem Senden streichen, damit bei Aussetzern nichts verloren geht
         del self.warn.offen[:anzahl]
         self.warn.speichern()
 
+    @version_melden.before_loop
     @pi_updates_melden.before_loop
     @lebenszeichen.before_loop
     @ueberwachen.before_loop
@@ -1218,7 +1356,7 @@ NICHT_LOESCHBAR = {
 }
 
 
-class LeerenBestaetigen(discord.ui.View):
+class LeerenBestaetigen(Ansicht):
     def __init__(self, anzahl: int | None) -> None:
         super().__init__(timeout=60)
         self.anzahl = anzahl
@@ -1262,7 +1400,7 @@ class LeerenBestaetigen(discord.ui.View):
                     "und „Nachrichtenverlauf anzeigen“."
                 )
             except discord.HTTPException as fehler:
-                print(f"Leeren abgebrochen: {fehler}")
+                hinweis(f"Leeren abgebrochen: {fehler}")
                 ergebnis = "Das Löschen wurde unterbrochen. Bitte noch einmal versuchen."
         finally:
             bot.wird_geleert.discard(kanal.id)
@@ -1354,7 +1492,7 @@ async def hole_gaeste(session: aiohttp.ClientSession) -> list[Gast]:
 
 
 def erklaere_fehler(fehler: Exception) -> str:
-    print(f"Proxmox-Fehler: {type(fehler).__name__}: {fehler}")
+    hinweis(f"Proxmox-Fehler: {type(fehler).__name__}: {fehler}")
     if isinstance(fehler, aiohttp.ClientResponseError) and fehler.status in (401, 403):
         return (
             "Proxmox lehnt das ab. Dem Zugang des Bots fehlt das Recht dafür, "
@@ -1411,7 +1549,7 @@ async def schalte(gast: Gast | None, aktion: str) -> str:
     return f"❌ **{gast.name}**: Proxmox meldet einen Fehler: {ende[:300]}"
 
 
-class Bestaetigen(discord.ui.View):
+class Bestaetigen(Ansicht):
     """Rückfrage vor einer Aktion. gast=None steht für den ganzen Server."""
 
     def __init__(self, gast: Gast | None, aktion: str) -> None:
@@ -1609,7 +1747,7 @@ async def warte_auf_backup(gast: Gast, aufgabe: str) -> str:
     return f"❌ Backup von **{gast.name}** ist fehlgeschlagen: {ende[:300]}"
 
 
-class BackupBestaetigen(discord.ui.View):
+class BackupBestaetigen(Ansicht):
     def __init__(self, gast: Gast, speicher: str) -> None:
         super().__init__(timeout=60)
         self.gast = gast
@@ -1818,6 +1956,12 @@ class RollenKnopf(discord.ui.DynamicItem[discord.ui.Button], template=r"rolle:(?
         return cls(int(match["id"]), item.label or "Rolle")
 
     async def callback(self, interaction: discord.Interaction) -> None:
+        try:
+            await self.umschalten(interaction)
+        except Exception as fehler:
+            await befehl_gescheitert(interaction, "Rollenknopf", fehler)
+
+    async def umschalten(self, interaction: discord.Interaction) -> None:
         rolle = interaction.guild and interaction.guild.get_role(self.rolle_id)
         if not rolle:
             await nur_ich_sehe(interaction, "Diese Rolle gibt es nicht mehr.")
@@ -1835,7 +1979,7 @@ class RollenKnopf(discord.ui.DynamicItem[discord.ui.Button], template=r"rolle:(?
                 await interaction.user.add_roles(rolle, reason="Rollenauswahl")
                 await nur_ich_sehe(interaction, f"Du hast jetzt {rolle.mention}.")
         except discord.HTTPException as fehler:
-            print(f"Rollenauswahl: {fehler}")
+            hinweis(f"Rollenauswahl: {fehler}")
             if not interaction.response.is_done():
                 await nur_ich_sehe(interaction, "Discord hat das abgelehnt.")
 
@@ -1909,14 +2053,14 @@ async def mod_melden(interaction: discord.Interaction, text: str, grund: str | N
     try:
         await kanal.send(embed=anzeige)
     except discord.HTTPException as fehler:
-        print(f"Mod-Protokoll auf {interaction.guild.name}: {fehler}")
+        hinweis(f"Mod-Protokoll auf {interaction.guild.name}: {fehler}")
 
 
 def audit(interaction: discord.Interaction, grund: str | None) -> str:
     return f"{interaction.user}: {grund or 'kein Grund angegeben'}"[:512]
 
 
-class ModBestaetigen(discord.ui.View):
+class ModBestaetigen(Ansicht):
     """Rückfrage vor Kick und Bann."""
 
     def __init__(self, ziel: discord.Member, aktion: str, grund: str | None) -> None:
@@ -1941,7 +2085,7 @@ class ModBestaetigen(discord.ui.View):
             else:
                 await interaction.guild.kick(self.ziel, reason=audit(interaction, self.grund))
         except discord.HTTPException as fehler:
-            print(f"{self.aktion}: {fehler}")
+            hinweis(f"{self.aktion}: {fehler}")
             await interaction.response.edit_message(content="Discord hat das abgelehnt.", view=None)
             return
         was = "gebannt" if self.aktion == "bann" else "gekickt"
@@ -2170,6 +2314,49 @@ async def modlog(
     )
 
 
+# ---------- Befehle bei Discord anmelden ----------
+
+
+async def anmelden(ort: discord.Object | None = None, erzwingen: bool = False) -> bool:
+    """Meldet Befehle an, aber nur wenn sich etwas geändert hat.
+
+    Discord begrenzt das Anmelden. Wer es bei jedem Start tut, wird irgendwann ausgebremst.
+    """
+    wo = str(ort.id) if ort else "alle"
+    befehle = [b.to_dict(bot.tree) for b in bot.tree.get_commands(guild=ort)]
+    stand = hashlib.sha256(
+        json.dumps([bot.application_id, befehle], sort_keys=True, default=str).encode()
+    ).hexdigest()
+    try:
+        bekannt = json.loads(BEFEHLSDATEI.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        bekannt = {}
+    if bekannt.get(wo) == stand and not erzwingen:
+        return False
+    await bot.tree.sync(guild=ort)
+    bekannt[wo] = stand
+    BEFEHLSDATEI.write_text(json.dumps(bekannt), encoding="utf-8")
+    return True
+
+
+async def anmelden_mit_frist(sekunden: int = 15) -> bool:
+    """Falsch, wenn Discord gerade bremst. Das Anmelden läuft dann im Hintergrund weiter."""
+    aufgabe = asyncio.create_task(anmelden())
+    try:
+        await asyncio.wait_for(asyncio.shield(aufgabe), sekunden)
+        return True
+    except asyncio.TimeoutError:
+        bot.hintergrund.add(aufgabe)
+
+        def fertig(t: asyncio.Task) -> None:
+            bot.hintergrund.discard(t)
+            if not t.cancelled() and t.exception():
+                hinweis(f"Befehle verspätet nicht angemeldet: {t.exception()}")
+
+        aufgabe.add_done_callback(fertig)
+        return False
+
+
 # ---------- Für jeden Discord-Server: Sounds als Sprachnachricht ----------
 
 SOUND_SEKUNDEN = 60  # längere Dateien werden abgeschnitten
@@ -2194,7 +2381,8 @@ def sound_einstellungen_schreiben(**werte) -> None:
     os.replace(neu, SOUNDORDNER / "einstellungen.json")
 
 
-async def soundbefehl_anlegen(eingabe: str) -> str:
+async def soundbefehl_anlegen(eingabe: str) -> tuple[str, bool]:
+    """Gibt den Namen zurück und ob Discord den Befehl schon bestätigt hat."""
     name = eingabe.strip().removeprefix("/").lower()
     befehle = sound_einstellungen()["befehle"]
     if not re.fullmatch(r"[a-z0-9äöüß_-]{1,32}", name):
@@ -2206,13 +2394,13 @@ async def soundbefehl_anlegen(eingabe: str) -> str:
         raise ValueError(f"Mehr als {SOUND_BEFEHLE_HOECHSTENS} Soundbefehle gehen nicht.")
     bot.tree.add_command(sound_befehl(name))
     try:
-        await bot.tree.sync()
+        sofort = await anmelden_mit_frist()
     except discord.HTTPException as fehler:
-        print(f"/{name} nicht angemeldet: {fehler}")
+        hinweis(f"/{name} nicht angemeldet: {fehler}")
         bot.tree.remove_command(name)
         raise ValueError("Discord hat den Befehl abgelehnt. Versuch es später noch einmal.") from None
     sound_einstellungen_schreiben(befehle=[*befehle, name])
-    return name
+    return name, sofort
 
 
 async def soundbefehl_loeschen(name: str) -> None:
@@ -2222,9 +2410,9 @@ async def soundbefehl_loeschen(name: str) -> None:
         raise ValueError("Diesen Befehl gibt es nicht.")
     entfernt = bot.tree.remove_command(name)
     try:
-        await bot.tree.sync()
+        await anmelden_mit_frist()
     except discord.HTTPException as fehler:
-        print(f"/{name} nicht entfernt: {fehler}")
+        hinweis(f"/{name} nicht entfernt: {fehler}")
         if entfernt:
             bot.tree.add_command(entfernt)
         raise ValueError("Discord hat das abgelehnt. Versuch es später noch einmal.") from None
@@ -2269,7 +2457,7 @@ async def ffmpeg(*optionen: str) -> bytes:
         await p.wait()
         raise ValueError("Das Umwandeln hat zu lange gedauert.") from None
     if p.returncode:
-        print(f"ffmpeg: {fehler.decode(errors='replace')[-300:]}")
+        hinweis(f"ffmpeg: {fehler.decode(errors='replace')[-300:]}")
         raise ValueError("Die Datei enthält keinen lesbaren Ton.")
     return ausgabe
 
@@ -2390,7 +2578,7 @@ async def sound_schicken(interaction: discord.Interaction, befehl: str, sound: s
             "„Dateien anhängen“ und „Sprachnachrichten senden“."
         )
     except (discord.HTTPException, OSError) as fehler:
-        print(f"Sprachnachricht: {fehler}")
+        hinweis(f"Sprachnachricht: {fehler}")
         await interaction.followup.send("Das hat nicht geklappt.")
     else:
         await interaction.delete_original_response()
@@ -2586,14 +2774,89 @@ async def bericht(interaction: discord.Interaction) -> None:
     await interaction.followup.send(embed=anzeige)
 
 
+# ---------- Updates: neue Version suchen, kaputte zurücknehmen ----------
+
+
+def version_zahl(text: str) -> tuple[int, ...]:
+    if not re.fullmatch(r"\d{1,4}(\.\d{1,4}){0,3}", text):
+        raise ValueError("Die Versionsnummer ist ungültig.")
+    return tuple(map(int, text.split(".")))
+
+
+async def neue_version_suchen() -> dict | None:
+    """Schaut auf GitHub nach. Gibt version und neu zurück, wenn es etwas Neueres gibt."""
+    async with bot.http_session.get(VERSION_ADRESSE) as antwort:
+        antwort.raise_for_status()
+        daten = json.loads(await antwort.text())
+    version = str(daten["version"])
+    neuer = version_zahl(version) > version_zahl(VERSION)
+    neu = [str(n)[:300] for n in daten.get("neu", [])[:20]]
+    bot.neue_version = {"version": version, "neu": neu} if neuer else None
+    return bot.neue_version
+
+
+def update_stand() -> dict | None:
+    try:
+        return json.loads(UPDATEDATEI.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def update_stand_schreiben(stand: dict) -> None:
+    UPDATEDATEI.write_text(json.dumps(stand), encoding="utf-8")
+
+
+async def update_bestaetigen() -> None:
+    """Läuft die neue Version eine Minute lang, gilt sie als in Ordnung."""
+    if update_stand() is None:
+        return
+    await asyncio.sleep(60)
+    UPDATEDATEI.unlink(missing_ok=True)
+    protokoll("gut", f"Version {VERSION} läuft")
+
+
+def update_zuruecknehmen() -> bool:
+    """Zählt die Starts nach einem Update. Beim vierten ohne Erfolg kommt die alte Version zurück."""
+    stand = update_stand()
+    if stand is None:
+        return False
+    stand["starts"] = int(stand.get("starts", 0)) + 1
+    update_stand_schreiben(stand)
+    if stand["starts"] <= 3:
+        return False
+    for name in stand.get("dateien", []):
+        alt = ORDNER / "vorher" / Path(name).name
+        if alt.exists():
+            shutil.copy2(alt, ORDNER / alt.name)
+    UPDATEDATEI.unlink(missing_ok=True)
+    hinweis(f"Version {VERSION} ist mehrmals abgestürzt. Die vorherige Version läuft wieder.")
+    protokoll("warnung", f"Version {VERSION} zurückgenommen, sie ist mehrmals abgestürzt")
+    return True
+
+
+def kein_netz() -> None:
+    """Ohne Internet kann auch eine gute Version nicht starten, das zählt nicht als Absturz."""
+    stand = update_stand()
+    if stand:
+        stand["starts"] = max(0, int(stand.get("starts", 1)) - 1)
+        update_stand_schreiben(stand)
+
+
 def main() -> None:
+    if update_zuruecknehmen():
+        sys.exit("Die vorherige Version ist wieder da. Der Bot startet neu.")
     if not TOKEN:
         sys.exit("In der Datei .env fehlt der DISCORD_TOKEN.")
     if PVE_URL and not (PVE_NODE and PVE_TOKEN and PVE_FINGERPRINT):
         sys.exit("Für Proxmox müssen alle vier PROXMOX-Zeilen in der .env ausgefüllt sein.")
     try:
+        logging.getLogger("discord").addHandler(FehlerSammler(logging.WARNING))
         bot.run(TOKEN)
+    except (aiohttp.ClientConnectionError, asyncio.TimeoutError, discord.DiscordServerError) as fehler:
+        kein_netz()
+        sys.exit(f"Discord ist nicht erreichbar: {type(fehler).__name__}")
     except discord.LoginFailure:
+        kein_netz()
         sys.exit("Discord lehnt den Token ab. Bitte in der .env prüfen.")
 
 

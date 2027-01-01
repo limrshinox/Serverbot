@@ -32,6 +32,8 @@ button { font: inherit; color: inherit; }
 textarea { padding-block: 10px !important; min-height: 110px !important; resize: vertical; }
 button { min-height: 42px; padding: 0 16px; border: 1px solid var(--linie); border-radius: var(--radius); background: transparent; cursor: pointer; }
 button:hover { border-color: var(--leise); }
+a.knopf { display: inline-flex; align-items: center; min-height: 42px; padding: 0 16px; border: 1px solid var(--linie); border-radius: var(--radius); color: inherit; text-decoration: none; }
+a.knopf:hover { border-color: var(--leise); }
 button.haupt { background: var(--akzent); color: var(--auf-akzent); border-color: var(--akzent); font-weight: 600; }
 button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 2px solid var(--cpu); outline-offset: 2px; }
@@ -195,6 +197,7 @@ matchMedia("(prefers-color-scheme: light)").addEventListener("change", aussehen)
 
     <section id="protokoll" role="tabpanel" hidden>
       <div><h2>Protokoll</h2><p class="leise">Warnungen, Ausfälle und alles, was jemand ausgelöst hat. Bleibt 90 Tage gespeichert.</p><div class="liste" id="ereignisse" style="margin-top:14px"></div></div>
+      <div><div class="zeile"><h2>Fehler</h2><button id="f-leeren" hidden>Liste leeren</button></div><p class="leise">Technische Probleme der letzten Zeit. Klappt etwas nicht, steht hier meistens der Grund.</p><div class="liste" id="fehlerliste" style="margin-top:14px"></div></div>
     </section>
 
     <section id="discord" role="tabpanel" hidden>
@@ -202,6 +205,7 @@ matchMedia("(prefers-color-scheme: light)").addEventListener("change", aussehen)
         <div><h2>Heimserver</h2><p class="leise">Nur dort gibt es Homelab-Befehle, Warnungen und Live-Anzeige. Moderation, Begrüßung, Rollen und Umfragen gehen auf jedem Server.</p></div>
         <div class="zeile"><select id="d-heim" aria-label="Heimserver" style="flex:1 1 220px"></select><button id="d-heimknopf">Übernehmen</button></div>
         <p><a id="d-einladung" target="_blank" rel="noopener noreferrer" style="color:inherit">Bot einladen oder seine Rechte erneuern</a></p>
+        <div class="knoepfe"><button id="d-anmelden">Befehle neu anmelden</button></div>
         <p class="leise" id="d-intent" hidden>Begrüßung und Auto-Rolle brauchen noch einen Schalter: Schalte im Discord Developer Portal unter „Bot“ den „Server Members Intent“ ein und starte den Bot neu.</p>
         <p class="meldung" id="d-heimmeldung" role="status"></p>
       </div>
@@ -263,9 +267,19 @@ matchMedia("(prefers-color-scheme: light)").addEventListener("change", aussehen)
         <p class="meldung" id="p-meldung" role="status"></p>
       </div>
       <div class="block">
-        <div><h2>Bot aktualisieren</h2><p class="leise">Wähle die ZIP-Datei mit der neuen Version. Sie wird erst geprüft. Token und Einstellungen bleiben erhalten.</p></div>
-        <div class="zeile"><input type="file" id="u-datei" accept=".zip" aria-label="ZIP-Datei mit der neuen Version" style="flex:1 1 260px;padding-block:8px"><button id="u-start">Update einspielen</button></div>
+        <div><h2>Bot aktualisieren</h2><p id="v-stand">Lade ...</p><ul class="zeilen" id="v-neu" style="list-style:disc;padding-left:20px"></ul></div>
+        <div class="knoepfe"><button id="v-installieren" hidden>Neue Version installieren</button><button id="v-suchen">Nach neuer Version suchen</button></div>
+        <details><summary>Von Hand mit einer ZIP-Datei</summary>
+          <div class="zeile" style="margin-top:10px"><input type="file" id="u-datei" accept=".zip" aria-label="ZIP-Datei mit der neuen Version" style="flex:1 1 260px;padding-block:8px"><button id="u-start">Update einspielen</button></div></details>
         <p class="meldung" id="u-meldung" role="status"></p>
+      </div>
+      <div class="block">
+        <div><h2>Sicherung</h2><p class="leise">Enthält Einstellungen, Sounds, Verwarnungen und Verlauf, aber keine Zugangsdaten. Jede Nacht legt der Bot eine auf der SD-Karte ab. Lade ab und zu selbst eine herunter, falls die Karte kaputtgeht.</p><p class="leise" id="b-stand"></p></div>
+        <div class="knoepfe"><a class="knopf" href="/api/sicherung/laden" download>Sicherung herunterladen</a></div>
+        <label><span>Zusätzlich jede Nacht in diesen Ordner, zum Beispiel auf einem USB-Stick</span><span style="display:flex;gap:8px;color:var(--text)"><input id="b-ordner" maxlength="200" placeholder="/media/stick"><button id="b-ordnerknopf">Speichern</button></span></label>
+        <details><summary>Sicherung wiederherstellen</summary>
+          <div class="zeile" style="margin-top:10px"><input type="file" id="b-datei" accept=".zip" aria-label="Sicherung" style="flex:1 1 260px;padding-block:8px"><button id="b-zurueck">Wiederherstellen</button></div></details>
+        <p class="meldung" id="b-meldung" role="status"></p>
       </div>
       <div class="block">
         <h2>Neu starten</h2>
@@ -344,8 +358,8 @@ function oeffne(name) {
     const an = r.dataset.seite === name;
     r.setAttribute("aria-selected", an); $(r.dataset.seite).hidden = !an;
   }
-  if (name === "einstellungen") { ladeEinstellungen(); ladePi(); }
-  if (name === "protokoll") ladeProtokoll();
+  if (name === "einstellungen") { ladeEinstellungen(); ladePi(); ladeVersion(); ladeSicherung(); }
+  if (name === "protokoll") { ladeProtokoll(); ladeFehler(); }
   if (name === "discord") { ladeDiscord(); ladeSounds(); }
   if (name === "uebersicht" && punkte) zeichne();
 }
@@ -586,6 +600,19 @@ async function ladeProtokoll() {
   } catch (f) { ziel.replaceChildren(el("p", {className: "leise", style: "padding:16px 0"}, f.message)); }
 }
 
+async function ladeFehler() {
+  const ziel = $("fehlerliste");
+  try {
+    const liste = await api("fehler");
+    $("f-leeren").hidden = !liste.length;
+    ziel.replaceChildren(...(liste.length ? liste.map(f => el("div", {className: "ereignis"},
+      el("span", {className: "leise zahl"}, new Date(f.zeit * 1000).toLocaleString("de-DE", {day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit"})),
+      el("div", {style: "overflow-wrap:anywhere"}, f.text + (f.anzahl > 1 ? ` (${f.anzahl}-mal)` : ""), ...(f.spur ? [el("details", {}, el("summary", {className: "leise"}, "Details"), el("pre", {}, f.spur))] : []))))
+      : [el("p", {className: "leise", style: "padding:16px 0"}, "Keine Fehler.")]));
+  } catch (f) { ziel.replaceChildren(el("p", {className: "leise", style: "padding:16px 0"}, f.message)); }
+}
+$("f-leeren").onclick = async () => { try { await api("fehler/leeren", {}); } catch {} ladeFehler(); };
+
 /* ---------- Discord ---------- */
 function melde(id, text, gut) { const m = $(id); m.style.color = gut ? "var(--gut)" : ""; m.textContent = text; }
 async function ladeDiscord() {
@@ -603,6 +630,12 @@ $("d-heimknopf").onclick = async () => {
   if (!wahl.value || !await frage("Heimserver ändern?", `Homelab-Daten sind dann nur noch auf ${name} zu sehen. Warnungen und Live-Anzeige musst du dort neu einschalten, falls der Server wechselt.`, "Übernehmen")) return;
   try { await api("discord/heim", {server: wahl.value}); await ladeDiscord(); melde("d-heimmeldung", `${name} ist der Heimserver.`, true); }
   catch (f) { melde("d-heimmeldung", f.message); }
+};
+$("d-anmelden").onclick = async () => {
+  const k = $("d-anmelden"); k.disabled = true; melde("d-heimmeldung", "Melde an ...", true);
+  try { await api("discord/anmelden", {}); melde("d-heimmeldung", "Angemeldet. Lade Discord mit Strg+R neu.", true); }
+  catch (f) { melde("d-heimmeldung", f.message); }
+  k.disabled = false;
 };
 $("d-warnen").onclick = async () => {
   try { await api("discord/warnungen", {kanal: $("d-warnkanal").value}); melde("d-meldung", $("d-warnkanal").value ? "Warnungen sind eingeschaltet." : "Warnungen sind aus.", true); laden(); }
@@ -654,8 +687,8 @@ $("s-datei").onchange = () => {
   if (d && !$("s-name").value) $("s-name").value = d.name.replace(/\.[^.]+$/, "").slice(0, 40);
 };
 $("s-befehlneu").onclick = async () => {
-  const k = $("s-befehlneu"); k.disabled = true;
-  try { const {name} = await api("sounds/befehl", {aktion: "neu", name: $("s-befehlname").value}); $("s-befehlname").value = ""; await ladeSounds(name); melde("s-meldung", `/${name} ist angelegt. Lade jetzt einen Sound dafür hoch.`, true); }
+  const k = $("s-befehlneu"); k.disabled = true; melde("s-meldung", "Melde den Befehl bei Discord an ...", true);
+  try { const {name, sofort} = await api("sounds/befehl", {aktion: "neu", name: $("s-befehlname").value}); $("s-befehlname").value = ""; await ladeSounds(name); melde("s-meldung", `/${name} ist angelegt. Lade jetzt einen Sound dafür hoch.` + (sofort ? "" : " Discord ist gerade langsam, der Befehl erscheint dort etwas später."), true); }
   catch (f) { melde("s-meldung", f.message); }
   k.disabled = false;
 };
@@ -703,6 +736,52 @@ $("p-installieren").onclick = async () => {
   if (schein) piAktion("installieren", schein);
 };
 
+/* ---------- Neue Versionen ---------- */
+function zeigeVersion(d) {
+  $("v-stand").textContent = `Installiert ist Version ${d.version}.` + (d.neu ? ` Version ${d.neu.version} ist da:` : "");
+  $("v-neu").replaceChildren(...(d.neu ? d.neu.neu.map(n => el("li", {}, n)) : []));
+  $("v-installieren").hidden = !d.neu;
+}
+async function ladeVersion() { try { zeigeVersion(await api("version")); } catch (f) { $("v-stand").textContent = f.message; } }
+$("v-suchen").onclick = async () => {
+  const k = $("v-suchen"); k.disabled = true; melde("u-meldung", "");
+  try { const d = await api("version/suchen", {}); zeigeVersion(d); if (!d.neu) melde("u-meldung", "Du hast die neueste Version.", true); }
+  catch (f) { melde("u-meldung", f.message); }
+  k.disabled = false;
+};
+function neustartAbwarten(id, text) { melde(id, text + " Der Bot startet neu, die Seite lädt gleich neu.", true); setTimeout(() => location.reload(), 30000); }
+$("v-installieren").onclick = async () => {
+  const schein = await freigabeHolen("Neue Version installieren?", "Sie kommt von GitHub und wird erst geprüft. Startet sie nicht, kommt die jetzige zurück.", "Installieren"), k = $("v-installieren");
+  if (!schein) return;
+  k.disabled = true; melde("u-meldung", "Lade und prüfe die neue Version. Das kann ein paar Minuten dauern ...", true);
+  try { await api("version/installieren", {}, schein); neustartAbwarten("u-meldung", "Installiert."); }
+  catch (f) { melde("u-meldung", f.message); }
+  k.disabled = false;
+};
+
+/* ---------- Sicherung ---------- */
+async function ladeSicherung() {
+  try {
+    const d = await api("sicherung");
+    $("b-stand").textContent = (d.letzte ? "Letzte automatische Sicherung: " + new Date(d.letzte * 1000).toLocaleString("de-DE", {dateStyle: "medium", timeStyle: "short"}) + "." : "Noch keine automatische Sicherung.")
+      + (d.ordner && !d.ordner_da ? ` Der Ordner ${d.ordner} ist gerade nicht da.` : "");
+    if (document.activeElement !== $("b-ordner")) $("b-ordner").value = d.ordner;
+  } catch (f) { melde("b-meldung", f.message); }
+}
+$("b-ordnerknopf").onclick = async () => {
+  try { await api("sicherung/ordner", {ordner: $("b-ordner").value}); melde("b-meldung", $("b-ordner").value.trim() ? "Gespeichert, die erste Sicherung liegt schon dort." : "Der zusätzliche Ordner ist aus.", true); ladeSicherung(); }
+  catch (f) { melde("b-meldung", f.message); }
+};
+$("b-zurueck").onclick = async () => {
+  const datei = $("b-datei").files[0];
+  if (!datei) return melde("b-meldung", "Wähle zuerst eine Sicherung aus.");
+  const schein = await freigabeHolen("Sicherung wiederherstellen?", "Einstellungen, Sounds, Verwarnungen und Verlauf werden ersetzt. Den jetzigen Stand sichert der Bot vorher.", "Wiederherstellen");
+  if (!schein) return;
+  melde("b-meldung", "Stelle wieder her ...", true);
+  try { await api("sicherung/zurueck", datei, schein); neustartAbwarten("b-meldung", "Wiederhergestellt."); }
+  catch (f) { melde("b-meldung", f.message); }
+};
+
 /* ---------- Gerät und Update ---------- */
 $("u-start").onclick = async () => {
   const datei = $("u-datei").files[0], k = $("u-start");
@@ -710,7 +789,7 @@ $("u-start").onclick = async () => {
   const schein = await freigabeHolen("Update einspielen?", `${datei.name} ersetzt die laufende Version. Nimm nur Dateien, deren Herkunft du kennst.`, "Update einspielen");
   if (!schein) return;
   k.disabled = true; melde("u-meldung", "Prüfe die neue Version. Das kann ein paar Minuten dauern ...", true);
-  try { await api("update", datei, schein); melde("u-meldung", "Eingespielt. Der Bot startet neu, die Seite lädt gleich neu.", true); setTimeout(() => location.reload(), 30000); }
+  try { await api("update", datei, schein); neustartAbwarten("u-meldung", "Eingespielt."); }
   catch (f) { melde("u-meldung", f.message); }
   k.disabled = false;
 };

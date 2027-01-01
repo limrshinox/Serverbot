@@ -26,6 +26,10 @@ def I(u=None,perm=P.all()):
     i=MagicMock(); i.user=u or M(2,mod); i.permissions=perm; i.guild=G; i.guild_id=22; i.channel.send=AsyncMock()
     i.response.send_message=AsyncMock(); i.response.edit_message=AsyncMock(); i.response.defer=AsyncMock(); i.followup.send=AsyncMock(); return i
 T=lambda i:i.response.send_message.call_args.args[0]
+class _N:
+    def read_text(s,**k): raise OSError
+    def write_text(s,*a,**k): pass
+b.BEFEHLSDATEI=_N()
 async def main():
     D=Path(tempfile.mkdtemp()); b.VERLAUFDATEI=D/"v"; b.SERVERDATEI=D/"server.json"; B=b.bot
     # Rollenregeln
@@ -60,7 +64,7 @@ async def main():
     # Intent
     for an in(False,True):
         B.http_session=None; b.web.starten=AsyncMock(return_value=None); b.HEIMDATEI=D/"h"; b.MERKDATEI=D/"l"; b.WARNDATEI=D/"w"; B.application_info=AsyncMock(return_value=NS(team=None,owner=NS(id=1),flags=NS(gateway_guild_members=False,gateway_guild_members_limited=an)))
-        for l in ("aktualisieren","ueberwachen","aufzeichnen","lebenszeichen","pi_updates_melden"): setattr(B,l,MagicMock())
+        for l in ("aktualisieren","ueberwachen","aufzeichnen","lebenszeichen","pi_updates_melden","version_melden","nachts_sichern"): setattr(B,l,MagicMock())
         b.SOUNDORDNER=D/"s"; [B.tree.remove_command(x) for x in ("aidaa","uganda")]; await B.setup_hook(); await B.http_session.close(); assert B.intents.members is an and B.intents.guilds
     print("MOD OK")
 asyncio.run(main())

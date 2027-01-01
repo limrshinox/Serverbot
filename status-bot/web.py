@@ -18,6 +18,7 @@ import socket
 import sys
 import tempfile
 import time
+import traceback
 import zipfile
 import zlib
 from pathlib import Path
@@ -26,16 +27,19 @@ import aiohttp
 import discord
 from aiohttp import web
 
+import sicherung
+
 ORDNER = Path(__file__).resolve().parent
 PASSWORTDATEI = ORDNER / "web.json"
 SEITE = ORDNER / "web.html"
+PROJEKT_ZIP = "https://codeload.github.com/limrshinox/Serverbot/zip/refs/heads/main"
 LINKDATEI = ORDNER / "links.json"
 # Nur diese Dateien darf ein Update ersetzen, Token und Einstellungen nie
 UPDATE_DATEIEN = {
     "bot.py", "web.py", "web.html", "requirements.txt",
     "env-vorlage.txt", "install-pi.sh", "ANLEITUNG.md", "start.bat",
 }
-UPDATE_PFLICHT = {"bot.py", "web.py", "web.html", "requirements.txt"}
+UPDATE_PFLICHT = {"bot.py", "web.py", "web.html", "sicherung.py", "requirements.txt"}
 COOKIE = "overwatch"
 ALS_ROOT = () if getattr(os, "geteuid", lambda: 1)() == 0 else ("sudo", "-n")
 ANGEMELDET_BLEIBEN = 30 * 86400
@@ -178,7 +182,13 @@ class Web:
                 return fehler("Anfrage abgelehnt.", 403)
             if request.path != "/api/login" and not self.angemeldet(request):
                 return fehler("Bitte anmelden.", 401)
-        antwort = await handler(request)
+        try:
+            antwort = await handler(request)
+        except web.HTTPException:
+            raise
+        except Exception as f:
+            self.b.hinweis(f"Weboberfläche {request.path}: {type(f).__name__}: {f}", traceback.format_exc())
+            return fehler("Das hat nicht geklappt. Der Fehler steht unter Protokoll.", 500)
         antwort.headers["Cache-Control"] = "no-store"
         antwort.headers["X-Content-Type-Options"] = "nosniff"
         antwort.headers["Referrer-Policy"] = "no-referrer"
@@ -377,7 +387,7 @@ class Web:
         except FEHLER as f:
             text = "❌ " + b.erklaere_fehler(f)
         except Exception as f:
-            print(f"Weboberfläche: {type(f).__name__}: {f}")
+            self.b.hinweis(f"Weboberfläche: {type(f).__name__}: {f}")
             text = "❌ Das hat nicht geklappt. Details stehen im Protokoll des Bots."
         aufgabe["text"] = text.replace("**", "")
         b.protokoll("warnung" if text[0] in "❌⚠" else "gut", text.lstrip("❌⚠️✅🟢🔴🔄 "))
@@ -572,13 +582,14 @@ class Web:
         return web.json_response({"ok": True})
 
     async def soundbefehl(self, request: web.Request) -> web.Response:
+        sofort = True
         daten = await lies_json(request)
         name = str(daten.get("name") or "")
         # nicht gleichzeitig mit einem Upload für denselben Befehl
         async with self.sound_sperre:
             try:
                 if daten.get("aktion") == "neu":
-                    name = await self.b.soundbefehl_anlegen(name)
+                    name, sofort = await self.b.soundbefehl_anlegen(name)
                     was = "angelegt"
                 elif daten.get("aktion") == "loeschen":
                     await self.b.soundbefehl_loeschen(name)
@@ -588,7 +599,7 @@ class Web:
             except ValueError as f:
                 return fehler(str(f), 400)
         self.b.protokoll("aktion", f"Befehl /{name} {was} (Weboberfläche, {request.remote})")
-        return web.json_response({"ok": True, "name": name})
+        return web.json_response({"ok": True, "name": name, "sofort": sofort})
 
     async def sound_pause(self, request: web.Request) -> web.Response:
         try:
@@ -637,7 +648,7 @@ class Web:
         self.b.protokoll("aktion", f"Pi neu gestartet (Weboberfläche, {request.remote})")
         code, ausgabe = await laufen_lassen(*ALS_ROOT, "/usr/bin/systemctl", "reboot")
         if code:
-            print(f"Pi-Neustart: {ausgabe}")
+            self.b.hinweis(f"Pi-Neustart: {ausgabe}")
             return fehler("Der Pi erlaubt das nicht. Führe install-pi.sh noch einmal aus.", 502)
         return web.json_response({"ok": True})
 
@@ -692,34 +703,158 @@ class Web:
             *ALS_ROOT, "/usr/bin/systemctl", "start", "--no-block", f"overwatch-{aktion}.service"
         )
         if code:
-            print(f"Pi-Updates: {ausgabe}")
+            self.b.hinweis(f"Pi-Updates: {ausgabe}")
             return fehler("Der Pi erlaubt das nicht. Führe install-pi.sh noch einmal aus.", 502)
         if aktion == "installieren":
             self.b.protokoll("aktion", f"Pi-Updates gestartet (Weboberfläche, {request.remote})")
         return web.json_response({"ok": True})
 
-    async def update(self, request: web.Request) -> web.Response:
+    def update_problem(self, request: web.Request) -> web.Response | None:
         if not self.freigegeben(request):
             return fehler("Bitte das Passwort noch einmal eingeben.", 403)
         if not os.getenv("INVOCATION_ID"):
             return fehler("Das geht nur, wenn der Bot als Dienst auf dem Pi läuft.", 409)
         if self.update_sperre.locked():
             return fehler("Es läuft schon ein Update.", 409)
+        return None
+
+    async def update_ausfuehren(self, inhalt: bytes, woher: str, neuer: bool) -> web.Response:
+        try:
+            dateien = update_lesen(inhalt)
+            if neuer:
+                version = re.search(rb'^VERSION = "([0-9.]+)"', dateien["bot.py"], re.M)
+                zahl = self.b.version_zahl
+                if not version or zahl(version[1].decode()) <= zahl(self.b.VERSION):
+                    raise ValueError("GitHub liefert noch die alte Version. Versuch es in ein paar Minuten.")
+            await update_pruefen(dateien)
+        except ValueError as f:
+            self.b.protokoll("warnung", f"Update abgelehnt: {f}")
+            return fehler(str(f), 400)
+        await asyncio.to_thread(update_einspielen, dateien)
+        self.b.protokoll("system", f"Update eingespielt ({woher})")
+        self.spaeter_beenden()
+        return web.json_response({"ok": True})
+
+    async def update(self, request: web.Request) -> web.Response:
+        problem = self.update_problem(request)
+        if problem:
+            return problem
+        async with self.update_sperre:
+            inhalt = await koerper(request, 5 * 1024**2)
+            if inhalt is None:
+                return fehler("Die Datei ist zu groß.", 413)
+            return await self.update_ausfuehren(inhalt, f"ZIP, {request.remote}", False)
+
+    async def version(self, request: web.Request) -> web.Response:
+        return web.json_response({"version": self.b.VERSION, "neu": self.b.bot.neue_version})
+
+    async def version_suchen(self, request: web.Request) -> web.Response:
+        try:
+            await self.b.neue_version_suchen()
+        except (*FEHLER, KeyError, TypeError):
+            return fehler("GitHub ist gerade nicht erreichbar.", 502)
+        return await self.version(request)
+
+    async def version_installieren(self, request: web.Request) -> web.Response:
+        problem = self.update_problem(request)
+        if problem:
+            return problem
         async with self.update_sperre:
             inhalt = bytearray()
-            async for stueck in request.content.iter_chunked(65536):
-                inhalt += stueck
-                if len(inhalt) > 5 * 1024**2:
-                    return fehler("Die Datei ist zu groß.", 413)
             try:
-                dateien = update_lesen(bytes(inhalt))
-                await update_pruefen(dateien)
+                async with self.session.get(
+                    PROJEKT_ZIP, timeout=aiohttp.ClientTimeout(total=180)
+                ) as antwort:
+                    antwort.raise_for_status()
+                    async for stueck in antwort.content.iter_chunked(65536):
+                        inhalt += stueck
+                        if len(inhalt) > 20 * 1024**2:
+                            return fehler("Die Datei von GitHub ist zu groß.", 502)
+            except (aiohttp.ClientError, asyncio.TimeoutError):
+                return fehler("GitHub ist gerade nicht erreichbar.", 502)
+            return await self.update_ausfuehren(bytes(inhalt), f"GitHub, {request.remote}", True)
+
+    # ----- Fehlerliste und Sicherung -----
+
+    async def fehlerliste(self, request: web.Request) -> web.Response:
+        return web.json_response(await asyncio.to_thread(self.b.fehler_lesen))
+
+    async def fehler_leeren(self, request: web.Request) -> web.Response:
+        await asyncio.to_thread(self.b.fehler_leeren)
+        return web.json_response({"ok": True})
+
+    async def sicherung_stand(self, request: web.Request) -> web.Response:
+        zweiter = sicherung.zweiter_ordner()
+        return web.json_response(
+            {
+                "letzte": sicherung.letzte_automatische(),
+                "ordner": str(zweiter or ""),
+                "ordner_da": bool(zweiter and zweiter.is_dir()),
+            }
+        )
+
+    async def sicherung_laden(self, request: web.Request) -> web.Response:
+        inhalt = await asyncio.to_thread(sicherung.erstellen)
+        self.b.protokoll("aktion", f"Sicherung heruntergeladen (Weboberfläche, {request.remote})")
+        name = time.strftime("overwatch-sicherung-%Y-%m-%d.zip")
+        return web.Response(
+            body=inhalt,
+            content_type="application/zip",
+            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        )
+
+    async def sicherung_ordner(self, request: web.Request) -> web.Response:
+        ordner = str((await lies_json(request)).get("ordner") or "").strip()
+        if ordner:
+            try:
+                ordner = sauber(ordner, "Ordner", 200)
+                pfad = Path(ordner)
+                if not pfad.is_absolute() or not pfad.is_dir():
+                    raise ValueError("Diesen Ordner gibt es auf dem Pi nicht.")
+                if not os.access(pfad, os.W_OK):
+                    raise ValueError("In diesen Ordner darf der Bot nicht schreiben.")
             except ValueError as f:
-                self.b.protokoll("warnung", f"Update abgelehnt: {f}")
                 return fehler(str(f), 400)
-            await asyncio.to_thread(update_einspielen, dateien)
-            self.b.protokoll("system", f"Update eingespielt (Weboberfläche, {request.remote})")
+        async with self.env_sperre:
+            await asyncio.to_thread(
+                env_aendern, self.b.ORDNER / ".env", {"SICHERUNG_ORDNER": ordner}
+            )
+        if ordner:
+            try:
+                await asyncio.to_thread(sicherung.automatisch)
+            except (OSError, ValueError) as f:
+                return fehler(f"Die Sicherung dorthin klappt nicht: {f}", 400)
+        self.b.protokoll("aktion", f"Sicherungsordner geändert (Weboberfläche, {request.remote})")
+        return web.json_response({"ok": True})
+
+    async def sicherung_zurueck(self, request: web.Request) -> web.Response:
+        problem = self.update_problem(request)
+        if problem:
+            return problem
+        async with self.update_sperre:
+            inhalt = await koerper(request, sicherung.GRENZE)
+            if inhalt is None:
+                return fehler("Die Datei ist zu groß.", 413)
+            try:
+                dateien = await asyncio.to_thread(sicherung.lesen, inhalt)
+                await asyncio.to_thread(sicherung.einspielen, dateien, env_aendern, sauber)
+            except (ValueError, AttributeError) as f:
+                return fehler(str(f) or "Die Sicherung ist beschädigt.", 400)
+            self.b.protokoll("system", f"Sicherung wiederhergestellt (Weboberfläche, {request.remote})")
             self.spaeter_beenden()
+        return web.json_response({"ok": True})
+
+    async def befehle_anmelden(self, request: web.Request) -> web.Response:
+        """Meldet alle Befehle neu an, falls in Discord welche fehlen."""
+        b = self.b
+        try:
+            if b.bot.heim_id is not None:
+                await asyncio.wait_for(b.anmelden(discord.Object(b.bot.heim_id), True), 20)
+            await asyncio.wait_for(b.anmelden(None, True), 20)
+        except asyncio.TimeoutError:
+            return fehler("Discord bremst gerade. Versuch es in einer Stunde noch einmal.", 502)
+        except discord.HTTPException:
+            return fehler("Discord hat das abgelehnt.", 502)
         return web.json_response({"ok": True})
 
 
@@ -771,7 +906,8 @@ def update_lesen(inhalt: bytes) -> dict[str, bytes]:
                 ordner, _, name = info.filename.rpartition("/")
                 # neue Programmteile einer späteren Version dürfen dazukommen
                 erlaubt = name in UPDATE_DATEIEN or re.fullmatch(r"[a-z][a-z_]{0,40}\.(py|html)", name)
-                if ordner not in ("", "status-bot") or not erlaubt:
+                # von GitHub geladene ZIPs haben noch einen Ordner mit dem Projektnamen davor
+                if not re.fullmatch(r"(?:[\w.-]+/)?status-bot|", ordner) or not erlaubt:
                     continue
                 if info.file_size > 2 * 1024**2:
                     raise ValueError("Eine Datei in der ZIP ist zu groß.")
@@ -810,6 +946,8 @@ def update_einspielen(dateien: dict[str, bytes]) -> None:
     for name in dateien:
         if (ORDNER / name).exists():
             shutil.copy2(ORDNER / name, vorher / name)
+    # Startet die neue Version nicht, holt bot.py damit die vorherige zurück
+    privat_schreiben(ORDNER / "update.json", json.dumps({"starts": 0, "dateien": sorted(dateien)}))
     for name, inhalt in dateien.items():
         neu = ORDNER / f"{name}.neu"
         neu.write_bytes(inhalt)
@@ -822,6 +960,16 @@ async def nichts() -> None:
 
 def fehler(text: str, status: int) -> web.Response:
     return web.json_response({"fehler": text}, status=status)
+
+
+async def koerper(request: web.Request, grenze: int) -> bytes | None:
+    """Liest hochgeladene Daten, None wenn es zu viele sind."""
+    inhalt = bytearray()
+    async for stueck in request.content.iter_chunked(65536):
+        inhalt += stueck
+        if len(inhalt) > grenze:
+            return None
+    return bytes(inhalt)
 
 
 async def lies_json(request: web.Request) -> dict:
@@ -901,6 +1049,16 @@ async def starten(bot_modul, port: int) -> web.AppRunner | None:
             web.post("/api/freigabe", w.freigabe),
             web.post("/api/geraet", w.geraet),
             web.post("/api/update", w.update),
+            web.get("/api/version", w.version),
+            web.post("/api/version/suchen", w.version_suchen),
+            web.post("/api/version/installieren", w.version_installieren),
+            web.get("/api/fehler", w.fehlerliste),
+            web.post("/api/fehler/leeren", w.fehler_leeren),
+            web.get("/api/sicherung", w.sicherung_stand),
+            web.get("/api/sicherung/laden", w.sicherung_laden),
+            web.post("/api/sicherung/ordner", w.sicherung_ordner),
+            web.post("/api/sicherung/zurueck", w.sicherung_zurueck),
+            web.post("/api/discord/anmelden", w.befehle_anmelden),
             web.get("/api/pi", w.pi_stand),
             web.post("/api/pi", w.pi_aktion),
             web.post("/api/aktion", w.aktion),

@@ -8,6 +8,10 @@ from aiohttp import web
 import bot as b
 
 
+class _N:
+    def read_text(s,**k): raise OSError
+    def write_text(s,*a,**k): pass
+b.BEFEHLSDATEI=_N()
 async def main():
     b.bot.heim_id=1
     b.VERLAUFDATEI=__import__("pathlib").Path(__import__("tempfile").mkdtemp())/"v.db"

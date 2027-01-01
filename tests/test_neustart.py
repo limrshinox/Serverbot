@@ -9,6 +9,10 @@ def mk(uid=1):
     i=MagicMock(); i.user.id=uid
     for o,n in((i.response,"send_message"),(i.response,"edit_message"),(i.response,"defer"),(i.followup,"send"),(i,"edit_original_response")): setattr(o,n,AsyncMock())
     return i
+class _N:
+    def read_text(s,**k): raise OSError
+    def write_text(s,*a,**k): pass
+b.BEFEHLSDATEI=_N()
 async def main():
     b.VERLAUFDATEI=__import__("pathlib").Path(tempfile.mkdtemp())/"v.db"
     d=tempfile.mkdtemp()
@@ -81,7 +85,7 @@ async def main():
     for url,soll in(("",20),("https://x",28)):
         b.PVE_URL=url; b.bot.tree.sync=AsyncMock(); b.bot.application_info=AsyncMock(return_value=NS(team=None,owner=NS(id=42),flags=NS(gateway_guild_members=False,gateway_guild_members_limited=False)))
         async def hook():
-            b.bot.aktualisieren=MagicMock(); b.bot.ueberwachen=MagicMock(); b.bot.aufzeichnen=MagicMock(); b.bot.lebenszeichen=MagicMock(); b.bot.pi_updates_melden=MagicMock(); await b.bot.setup_hook(); await b.bot.http_session.close(); return
+            b.bot.aktualisieren=MagicMock(); b.bot.ueberwachen=MagicMock(); b.bot.aufzeichnen=MagicMock(); b.bot.lebenszeichen=MagicMock(); b.bot.pi_updates_melden=MagicMock(); b.bot.version_melden=MagicMock(); b.bot.nachts_sichern=MagicMock(); await b.bot.setup_hook(); await b.bot.http_session.close(); return
         b.SOUNDORDNER=b.Path("/tmp/keine-sounds"); [b.bot.tree.remove_command(x) for x in ("aidaa","uganda")]; [b.bot.tree.add_command(c) for c in b.bot.heim_befehle]
         await hook(); assert b.bot.besitzer_id==42 and len(b.bot.tree.get_commands())==18 and len(b.bot.heim_befehle)==soll-16
     b.HEIMDATEI=b.Path("/tmp/heim-x.json")

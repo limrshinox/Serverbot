@@ -8,6 +8,10 @@ def mk(user=P(manage_messages=True),app=P(manage_messages=True,read_message_hist
     i=MagicMock(); i.permissions=user; i.app_permissions=app
     i.response.send_message=AsyncMock(); i.response.edit_message=AsyncMock(); i.edit_original_response=AsyncMock()
     i.channel.id=5; i.channel.purge=AsyncMock(return_value=[1,2,3]); return i
+class _N:
+    def read_text(s,**k): raise OSError
+    def write_text(s,*a,**k): pass
+b.BEFEHLSDATEI=_N()
 async def main():
     b.bot.heim_id=1
     b.VERLAUFDATEI=__import__("pathlib").Path(__import__("tempfile").mkdtemp())/"v.db"

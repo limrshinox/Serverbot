@@ -4,6 +4,10 @@ from unittest.mock import AsyncMock
 sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
 import aiohttp, bot as b, web as w
 G=2**30; D=Path(tempfile.mkdtemp()); serve="serve" in sys.argv
+class _N:
+    def read_text(s,**k): raise OSError
+    def write_text(s,*a,**k): pass
+b.BEFEHLSDATEI=_N()
 async def main():
     w.PASSWORTDATEI=D/"web.json"; w.LINKDATEI=D/"links.json"; b.WARNDATEI=D/"w.json"; b.eigene_temperatur=lambda:51.3; b.VERLAUFDATEI=D/"v.db"; b.ORDNER=D
     assert await w.starten(b,8123) is None
@@ -106,7 +110,7 @@ async def main():
         await neu("Weg",T); c,l=await get("/api/sounds"); assert l["befehle"]==["aidaa","uganda"]; l=l["sounds"]; assert (await post("/api/sounds/loeschen",{"id":l[1]["id"]}))[0]==200 and (await post("/api/sounds/loeschen",{"id":"x"}))[0]==404
         # Freigabe, Geraet, Update
         import zipfile, io
-        SRC=Path(str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot")); live=D/"live"; live.mkdir(); (live/"bot.py").write_text("alt"); (live/".env").write_text("T"); w.ORDNER=live
+        SRC=Path(str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot")); live=D/"live"; live.mkdir(); w.UPDATE_DATEIEN=w.UPDATE_DATEIEN|{"sicherung.py"}; (live/"bot.py").write_text("alt"); (live/".env").write_text("T"); w.ORDNER=live
         async def schein(): return (await post("/api/freigabe",{"passwort":"geheim-geheim"}))[1]["freigabe"]
         async def upd(z,f,h=H):
             async with s.post(U+"/api/update",data=z,headers={**h,"X-Freigabe":f}) as r: return r.status,await r.json()
@@ -121,11 +125,31 @@ async def main():
         os.environ.pop("INVOCATION_ID",None); assert (await post("/api/geraet",{"aktion":"bot"},{**H,"X-Freigabe":await schein()}))[0]==409
         os.environ["INVOCATION_ID"]="1"; zu=AsyncMock(); type(b.bot).close,alt=zu,type(b.bot).close
         f=await schein(); assert (await post("/api/geraet",{"aktion":"bot"},{**H,"X-Freigabe":f}))[0]==200; assert (await post("/api/geraet",{"aktion":"bot"},{**H,"X-Freigabe":f}))[0]==403
-        for z in (b"quatsch",packe(weg=("web.py",)),packe({"bot.py":b"def ("}),packe({"web.py":b"import gibtsnicht"})): print("  ",await upd(z,await schein())); assert (live/"bot.py").read_text()=="alt"
+        for z in (b"quatsch",packe(weg=("web.py",)),packe(weg=("sicherung.py",)),packe({"bot.py":b"def ("}),packe({"web.py":b"import gibtsnicht"})): print("  ",await upd(z,await schein())); assert (live/"bot.py").read_text()=="alt"
         assert (await upd(b"x"*(6*1024**2),await schein()))[0]==413
         print("  ",await upd(packe(),await schein())); assert (live/"bot.py").read_bytes()==(SRC/"bot.py").read_bytes() and (live/"vorher/bot.py").read_text()=="alt" and (live/".env").read_text()=="T" and not (live/"web.json").exists(), "update"
-        assert not list(live.glob("*.neu")); await rs(1.5); print("beendet:",zu.await_count); type(b.bot).close=alt
+        assert not list(live.glob("*.neu")) and json.loads((live/"update.json").read_text())["starts"]==0; await rs(1.5); print("beendet:",zu.await_count); type(b.bot).close=alt
         await post("/api/logout",{}); assert (await get("/api/uebersicht"))[0]==401
+        # SICHER: Version, Fehlerliste, Sicherung
+        await post("/api/login",{"passwort":"geheim-geheim"}); import sicherung as si; S2=D/"si"; S2.mkdir(); si.ORDNER=S2; (S2/".env").write_text("DISCORD_TOKEN=GEHEIM\nSERVER_NAME='Alt'\n"); (S2/"server.json").write_text('{"1":{}}')
+        b.hinweis("Testfehler 1","Spur"); b.hinweis("Testfehler 1","Spur"); c,f=await get("/api/fehler"); assert f[0]["anzahl"]==2 and c==200; await post("/api/fehler/leeren",{}); assert (await get("/api/fehler"))[1]==[]
+        async with s.get(U+"/api/sicherung/laden") as r: z=await r.read(); assert r.status==200 and "attachment" in r.headers["Content-Disposition"] and b"GEHEIM" not in z
+        assert (await post("/api/sicherung/ordner",{"ordner":"/gibts/nicht"}))[0]==400 and (await post("/api/sicherung/ordner",{"ordner":"rel"}))[0]==400
+        async def zur(d,f):
+            async with s.post(U+"/api/sicherung/zurueck",data=d,headers={**H,"X-Freigabe":f}) as r: return r.status,await r.json()
+        assert (await zur(z,"x"))[0]==403 and (await zur(b"kaputt",await schein()))[0]==400
+        zu2=AsyncMock(); alt2=type(b.bot).close; type(b.bot).close=zu2; (S2/"server.json").write_text('{"2":{}}'); assert (await zur(z,await schein()))[0]==200 and (S2/"server.json").read_text()=='{"1":{}}' and "GEHEIM" in (S2/".env").read_text() and list((S2/"sicherungen").glob("overwatch-vorher-*"))
+        # GitHub nachgebaut
+        GH={"v":"99.1","zip":b""}
+        async def gv(r): return W.Response(text=json.dumps({"version":GH["v"],"neu":["Neu <b>"]}))
+        async def gz(r): return W.Response(body=GH["zip"])
+        W=w.web; ga=W.Application(); ga.router.add_get("/v",gv); ga.router.add_get("/z",gz); gr=W.AppRunner(ga); await gr.setup(); await W.TCPSite(gr,"127.0.0.1",8917).start(); b.VERSION_ADRESSE="http://127.0.0.1:8917/v"; w.PROJEKT_ZIP="http://127.0.0.1:8917/z"
+        c,v=await post("/api/version/suchen",{}); assert v["neu"]["version"]=="99.1" and v["version"]==b.VERSION
+        GH["zip"]=packe(pre="Serverbot-main/status-bot/"); w.ORDNER=live; r=await post("/api/version/installieren",{},{**H,"X-Freigabe":await schein()}); assert r[0]==400 and "alte Version" in r[1]["fehler"],r
+        GH["zip"]=packe({"bot.py":(SRC/"bot.py").read_bytes().replace(b'VERSION = "',b'VERSION = "99.')},pre="Serverbot-main/status-bot/"); assert (await post("/api/version/installieren",{},{**H,"X-Freigabe":await schein()}))[0]==200 and b'"99.' in (live/"bot.py").read_bytes()
+        GH["v"]="0.1"; assert (await post("/api/version/suchen",{}))[1]["neu"] is None; GH["v"]="x"; assert (await post("/api/version/suchen",{}))[0]==502; GH["v"]="99.1"; await b.neue_version_suchen()
+        assert (await post("/api/version/installieren",{}))[0]==403; await rs(1.2); type(b.bot).close=alt2; assert zu2.await_count==2
+        assert (await post("/api/discord/anmelden",{}))[0]==200
         # Pi-Updates
         await post("/api/login",{"passwort":"geheim-geheim"})
         b.PI_SKRIPT=D/"gibtsnicht"; assert (await get("/api/pi"))[1]=={"eingerichtet":False} and (await post("/api/pi",{"aktion":"pruefen"}))[0]==409

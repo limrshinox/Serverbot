@@ -4,10 +4,14 @@ from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
 import discord, bot as b
+class _N:
+    def read_text(s,**k): raise OSError
+    def write_text(s,*a,**k): pass
+b.BEFEHLSDATEI=_N()
 async def main():
     D=Path(tempfile.mkdtemp()); b.VERLAUFDATEI=D/"v"; b.HEIMDATEI=D/"h"; b.MERKDATEI=D/"l"; b.WARNDATEI=D/"w"; b.PVE_URL="https://x"
     b.SOUNDORDNER=D/"s"; B=b.bot; b.web.starten=AsyncMock(return_value=None); B.application_info=AsyncMock(return_value=NS(team=None,owner=NS(id=42),flags=NS(gateway_guild_members=False,gateway_guild_members_limited=False)))
-    for l in ("aktualisieren","ueberwachen","aufzeichnen","lebenszeichen","pi_updates_melden"): setattr(B,l,MagicMock())
+    for l in ("aktualisieren","ueberwachen","aufzeichnen","lebenszeichen","pi_updates_melden","version_melden","nachts_sichern"): setattr(B,l,MagicMock())
     ch={5:NS(guild=NS(id=11)),6:NS(guild=NS(id=22))}; B.get_channel=lambda i:ch.get(i)
     T=type(B); T.application_id=9; T.user=property(lambda s:"x")
     syncs=[]
