@@ -1,10 +1,8 @@
 {
-  "version": "1.1",
+  "version": "1.2",
   "neu": [
-    "Sicherung zum Herunterladen und jede Nacht automatisch",
-    "Fehlerliste unter Protokoll und verständliche Meldungen in Discord",
-    "Kaputte Updates nimmt der Bot von selbst zurück",
-    "Befehle werden nur noch bei Änderungen bei Discord angemeldet",
-    "Neue Versionen kommen per Knopf von GitHub"
+    "Funktionen pro Discord-Server ein- und ausschalten (Weboberfläche, Discord)",
+    "Ausgeschaltete Befehle verschwinden auf dem Server ganz",
+    "Unter der Haube: Der Bot ist jetzt in übersichtliche Teile aufgeteilt"
   ]
 }

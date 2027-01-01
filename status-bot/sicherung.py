@@ -25,8 +25,17 @@ JSON_DATEIEN = ("heim.json", "server.json", "live.json", "warnungen.json", "link
 SOUND_DATEIEN = ("liste.json", "einstellungen.json")
 # Nur diese Zeilen der .env werden gesichert, alles andere gilt als geheim
 ENV_ERLAUBT = (
-    "SERVER_NAME", "DIENSTE", "WARN_PLATTE", "WARN_RAM", "WARN_TEMP", "BERICHT_STUNDE",
-    "BACKUP_SPEICHER", "SICHERUNG_ORDNER", "PROXMOX_URL", "PROXMOX_NODE", "PROXMOX_FINGERPRINT",
+    "SERVER_NAME",
+    "DIENSTE",
+    "WARN_PLATTE",
+    "WARN_RAM",
+    "WARN_TEMP",
+    "BERICHT_STUNDE",
+    "BACKUP_SPEICHER",
+    "SICHERUNG_ORDNER",
+    "PROXMOX_URL",
+    "PROXMOX_NODE",
+    "PROXMOX_FINGERPRINT",
     "WEB_PORT",
 )
 TABELLEN = {"werte", "temperatur", "ereignisse", "verwarnungen"}
@@ -58,9 +67,10 @@ def erstellen() -> bytes:
             with tempfile.TemporaryDirectory() as t:
                 kopie = Path(t) / "kopie.db"
                 # eigene Kopierfunktion von SQLite, damit ein Schreibzugriff nichts zerreißt
-                with closing(sqlite3.connect(ORDNER / "verlauf.db")) as von, closing(
-                    sqlite3.connect(kopie)
-                ) as nach:
+                with (
+                    closing(sqlite3.connect(ORDNER / "verlauf.db")) as von,
+                    closing(sqlite3.connect(kopie)) as nach,
+                ):
                     von.backup(nach)
                     nach.execute("DROP TABLE IF EXISTS fehler")
                     nach.commit()

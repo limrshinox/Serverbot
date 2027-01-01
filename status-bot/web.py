@@ -27,7 +27,17 @@ import aiohttp
 import discord
 from aiohttp import web
 
+import darstellung
+import datenbank
+import homelab
+import kern
+import konfig
+import pve
+import raspberry
 import sicherung
+import soundbefehle
+import ueberwachung
+import versionen
 
 ORDNER = Path(__file__).resolve().parent
 PASSWORTDATEI = ORDNER / "web.json"
@@ -35,11 +45,8 @@ SEITE = ORDNER / "web.html"
 PROJEKT_ZIP = "https://codeload.github.com/limrshinox/Serverbot/zip/refs/heads/main"
 LINKDATEI = ORDNER / "links.json"
 # Nur diese Dateien darf ein Update ersetzen, Token und Einstellungen nie
-UPDATE_DATEIEN = {
-    "bot.py", "web.py", "web.html", "requirements.txt",
-    "env-vorlage.txt", "install-pi.sh", "ANLEITUNG.md", "start.bat",
-}
-UPDATE_PFLICHT = {"bot.py", "web.py", "web.html", "sicherung.py", "requirements.txt"}
+UPDATE_DATEIEN = {"requirements.txt", "env-vorlage.txt", "install-pi.sh", "ANLEITUNG.md", "start.bat"}
+UPDATE_PFLICHT = {"bot.py", "kern.py", "web.py", "web.html", "requirements.txt"}
 COOKIE = "overwatch"
 ALS_ROOT = () if getattr(os, "geteuid", lambda: 1)() == 0 else ("sudo", "-n")
 ANGEMELDET_BLEIBEN = 30 * 86400
@@ -56,9 +63,7 @@ ERLAUBTE_NETZE = [
 
 
 def hash_passwort(passwort: str, salz: str) -> str:
-    return hashlib.scrypt(
-        passwort.encode(), salt=bytes.fromhex(salz), n=2**14, r=8, p=1
-    ).hex()
+    return hashlib.scrypt(passwort.encode(), salt=bytes.fromhex(salz), n=2**14, r=8, p=1).hex()
 
 
 def passwort_speichern(passwort: str) -> None:
@@ -83,8 +88,7 @@ def privat_schreiben(datei: Path, text: str) -> None:
 
 
 class Web:
-    def __init__(self, bot_modul) -> None:
-        self.b = bot_modul
+    def __init__(self) -> None:
         self.zugang = json.loads(PASSWORTDATEI.read_text(encoding="utf-8"))
         self.fehlversuche: dict[str, list[float]] = {}
         self.aufgaben: list[dict] = []
@@ -98,22 +102,18 @@ class Web:
 
     @property
     def session(self) -> aiohttp.ClientSession:
-        return self.b.bot.http_session
+        return kern.bot.http_session
 
     # ----- Anmeldung -----
 
     def unterschrift(self, ablauf: str) -> str:
-        return hmac.new(
-            bytes.fromhex(self.zugang["schluessel"]), ablauf.encode(), hashlib.sha256
-        ).hexdigest()
+        return hmac.new(bytes.fromhex(self.zugang["schluessel"]), ablauf.encode(), hashlib.sha256).hexdigest()
 
     def angemeldet(self, request: web.Request) -> bool:
         ablauf, _, unterschrift = request.cookies.get(COOKIE, "").partition(".")
         if not ablauf.isascii() or not ablauf.isdigit() or not unterschrift.isascii():
             return False
-        return hmac.compare_digest(unterschrift, self.unterschrift(ablauf)) and (
-            int(ablauf) > time.time()
-        )
+        return hmac.compare_digest(unterschrift, self.unterschrift(ablauf)) and (int(ablauf) > time.time())
 
     async def passwort_pruefen(self, request: web.Request) -> web.Response | None:
         """Gibt None zurück, wenn das Passwort stimmt, sonst die Fehlerantwort."""
@@ -127,7 +127,7 @@ class Web:
         passwort = str((await lies_json(request)).get("passwort", ""))[:200]
         gehasht = await asyncio.to_thread(hash_passwort, passwort, self.zugang["salz"])
         if not hmac.compare_digest(gehasht, self.zugang["hash"]):
-            self.b.protokoll("warnung", f"Weboberfläche: falsches Passwort von {wer}")
+            datenbank.protokoll("warnung", f"Weboberfläche: falsches Passwort von {wer}")
             return fehler("Das Passwort stimmt nicht.", 403)
         self.fehlversuche.pop(wer, None)
         return None
@@ -187,7 +187,9 @@ class Web:
         except web.HTTPException:
             raise
         except Exception as f:
-            self.b.hinweis(f"Weboberfläche {request.path}: {type(f).__name__}: {f}", traceback.format_exc())
+            datenbank.hinweis(
+                f"Weboberfläche {request.path}: {type(f).__name__}: {f}", traceback.format_exc()
+            )
             return fehler("Das hat nicht geklappt. Der Fehler steht unter Protokoll.", 500)
         antwort.headers["Cache-Control"] = "no-store"
         antwort.headers["X-Content-Type-Options"] = "nosniff"
@@ -219,36 +221,35 @@ class Web:
         return web.json_response({**self.uebersicht_cache[1], "aufgaben": self.aufgaben})
 
     async def sammeln(self) -> dict:
-        b = self.b
         dienste, status, speicher, gaeste = await asyncio.gather(
-            asyncio.gather(*(b.dienst_laeuft(self.session, url) for _, url in b.DIENSTE)),
-            b.hole_status(self.session),
-            b.proxmox(self.session, "GET", "storage") if b.PVE_URL else nichts(),
-            b.hole_gaeste(self.session) if b.PVE_URL else nichts(),
+            asyncio.gather(*(pve.dienst_laeuft(self.session, url) for _, url in konfig.DIENSTE)),
+            pve.hole_status(self.session),
+            pve.proxmox(self.session, "GET", "storage") if konfig.PVE_URL else nichts(),
+            pve.hole_gaeste(self.session) if konfig.PVE_URL else nichts(),
             return_exceptions=True,
         )
         daten = {
-            "name": b.SERVER_NAME,
-            "proxmox": bool(b.PVE_URL),
+            "name": konfig.SERVER_NAME,
+            "proxmox": bool(konfig.PVE_URL),
             "online": not isinstance(status, BaseException),
-            "geraet": {"name": socket.gethostname(), "temperatur": b.eigene_temperatur()},
+            "geraet": {"name": socket.gethostname(), "temperatur": pve.eigene_temperatur()},
             "links": self.links(),
-            "grenzen": {"temperatur": b.WARN_TEMP, "platte": b.WARN_PLATTE, "ram": b.WARN_RAM},
-            "warnungen": bool(b.bot.warn.kanal),
+            "grenzen": {"temperatur": konfig.WARN_TEMP, "platte": konfig.WARN_PLATTE, "ram": konfig.WARN_RAM},
+            "warnungen": bool(kern.bot.warn.kanal),
             "dienste": [],
             "platten": [],
             "gaeste": [],
         }
         probleme = []
         if not isinstance(dienste, BaseException):
-            for (name, _), laeuft in zip(b.DIENSTE, dienste):
+            for (name, _), laeuft in zip(konfig.DIENSTE, dienste):
                 daten["dienste"].append({"name": name, "laeuft": laeuft})
                 if not laeuft:
                     probleme.append(f"{name} antwortet nicht")
         if daten["online"]:
-            daten["laufzeit"] = b.text_laufzeit(status.laufzeit)
-            daten["hundejahre"] = b.text_hundejahre(status.laufzeit)
-            daten["katzenjahre"] = b.text_katzenjahre(status.laufzeit)
+            daten["laufzeit"] = darstellung.text_laufzeit(status.laufzeit)
+            daten["hundejahre"] = darstellung.text_hundejahre(status.laufzeit)
+            daten["katzenjahre"] = darstellung.text_katzenjahre(status.laufzeit)
             daten["cpu"] = status.cpu
             daten["ram"] = {"belegt": status.ram_belegt, "gesamt": status.ram_gesamt}
             daten["platten"].append(
@@ -258,12 +259,12 @@ class Web:
                     "gesamt": status.platte_gesamt,
                 }
             )
-            if status.ram_belegt / status.ram_gesamt * 100 >= b.WARN_RAM:
+            if status.ram_belegt / status.ram_gesamt * 100 >= konfig.WARN_RAM:
                 probleme.append("Arbeitsspeicher fast voll")
         else:
-            probleme.insert(0, f"{b.SERVER_NAME} antwortet nicht")
+            probleme.insert(0, f"{konfig.SERVER_NAME} antwortet nicht")
         grad = daten["geraet"]["temperatur"]
-        if grad is not None and grad >= b.WARN_TEMP:
+        if grad is not None and grad >= konfig.WARN_TEMP:
             probleme.append(f"{daten['geraet']['name']} ist {grad:.0f} °C heiß")
         if isinstance(speicher, list):
             daten["platten"] += [
@@ -272,7 +273,7 @@ class Web:
                 if s["storage"] != "local" and s.get("active") and s.get("total")
             ]
         for platte in daten["platten"]:
-            if platte["belegt"] / platte["gesamt"] * 100 >= b.WARN_PLATTE:
+            if platte["belegt"] / platte["gesamt"] * 100 >= konfig.WARN_PLATTE:
                 probleme.append(f"{platte['name']} fast voll")
         if isinstance(gaeste, list):
             daten["gaeste"] = [
@@ -282,10 +283,10 @@ class Web:
                     "name": g.name,
                     "art": "Container" if g.art == "lxc" else "VM",
                     "laeuft": g.laeuft,
-                    "laufzeit": b.text_laufzeit(g.laufzeit),
+                    "laufzeit": darstellung.text_laufzeit(g.laufzeit),
                     "cpu": g.cpu,
                     "ram": {"belegt": g.ram_belegt, "gesamt": g.ram_gesamt},
-                    "eigener": b.ist_eigener_container(g),
+                    "eigener": pve.ist_eigener_container(g),
                 }
                 for g in gaeste
             ]
@@ -294,10 +295,10 @@ class Web:
 
     async def verlauf(self, request: web.Request) -> web.Response:
         tage = 7 if request.query.get("tage") == "7" else 1
-        werte = await asyncio.to_thread(self.b.verlauf_lesen, tage * 86400)
+        werte = await asyncio.to_thread(datenbank.verlauf_lesen, tage * 86400)
         spanne = time.time() - werte[0][0] if werte else 0
         schritt = 60 if spanne < 3 * 3600 else 300 if spanne <= 86400 else 1800
-        temperatur = await asyncio.to_thread(self.b.temperatur_lesen, tage * 86400)
+        temperatur = await asyncio.to_thread(datenbank.temperatur_lesen, tage * 86400)
         return web.json_response(
             {
                 "schritt": schritt,
@@ -307,15 +308,15 @@ class Web:
         )
 
     async def protokoll(self, request: web.Request) -> web.Response:
-        return web.json_response(await asyncio.to_thread(self.b.protokoll_lesen))
+        return web.json_response(await asyncio.to_thread(datenbank.protokoll_lesen))
 
     async def bericht(self, request: web.Request) -> web.Response:
-        if not self.b.PVE_URL:
+        if not konfig.PVE_URL:
             return fehler("Der Bericht kommt, sobald Proxmox eingerichtet ist.", 409)
         teile = await asyncio.gather(
-            self.b.pruefe_backups(self.session, time.time() - 86400),
-            self.b.pruefe_platten(self.session),
-            self.b.pruefe_updates(self.session),
+            ueberwachung.pruefe_backups(self.session, time.time() - 86400),
+            ueberwachung.pruefe_platten(self.session),
+            ueberwachung.pruefe_updates(self.session),
             return_exceptions=True,
         )
         namen = ("Backups, letzte 24 Stunden", "Festplatten", "Updates")
@@ -334,32 +335,33 @@ class Web:
     # ----- Schalten -----
 
     async def aktion(self, request: web.Request) -> web.Response:
-        b = self.b
         daten = await lies_json(request)
         aktion = daten.get("aktion")
-        if not b.PVE_URL:
+        if not konfig.PVE_URL:
             return fehler("Dafür muss zuerst Proxmox eingerichtet sein.", 409)
         gast = None
         if aktion in ("neustart", "start", "stop", "backup"):
             try:
-                gaeste = await b.hole_gaeste(self.session)
+                gaeste = await pve.hole_gaeste(self.session)
             except FEHLER as f:
-                return fehler(b.erklaere_fehler(f), 502)
+                return fehler(pve.erklaere_fehler(f), 502)
             gast = next((g for g in gaeste if g.pfad == daten.get("pfad")), None)
             if gast is None:
                 return fehler("Diesen Container gibt es nicht mehr.", 404)
-            if aktion == "stop" and b.ist_eigener_container(gast):
+            if aktion == "stop" and pve.ist_eigener_container(gast):
                 return fehler("Darin läuft der Bot selbst. Das geht nur in Proxmox.", 409)
         elif aktion != "server-neustart":
             return fehler("Unbekannte Aktion.", 400)
-        name = gast.name if gast else b.SERVER_NAME
+        name = gast.name if gast else konfig.SERVER_NAME
         if any(a["name"] == name and a["laeuft"] for a in self.aufgaben):
             return fehler(f"Für {name} läuft gerade schon etwas.", 409)
 
         was = {
-            "start": "Einschalten", "stop": "Ausschalten", "backup": "Backup",
+            "start": "Einschalten",
+            "stop": "Ausschalten",
+            "backup": "Backup",
         }.get(aktion, "Neustart")
-        b.protokoll("aktion", f"{was} von {name} (Weboberfläche, {request.remote})")
+        datenbank.protokoll("aktion", f"{was} von {name} (Weboberfläche, {request.remote})")
         aufgabe = {
             "id": secrets.token_hex(4),
             "name": name,
@@ -373,45 +375,42 @@ class Web:
         return web.json_response(aufgabe)
 
     async def ausfuehren(self, aufgabe: dict, gast, aktion: str) -> None:
-        b = self.b
         try:
             if aktion == "backup":
-                ziel = await b.backup_ziel(self.session)
+                ziel = await pve.backup_ziel(self.session)
                 if ziel is None:
                     text = "❌ In Proxmox ist kein Speicher für Backups eingerichtet."
                 else:
-                    upid = await b.starte_backup(gast, ziel["storage"])
-                    text = await b.warte_auf_backup(gast, upid)
+                    upid = await homelab.starte_backup(gast, ziel["storage"])
+                    text = await homelab.warte_auf_backup(gast, upid)
             else:
-                text = await b.schalte(gast, "neustart" if gast is None else aktion)
+                text = await homelab.schalte(gast, "neustart" if gast is None else aktion)
         except FEHLER as f:
-            text = "❌ " + b.erklaere_fehler(f)
+            text = "❌ " + pve.erklaere_fehler(f)
         except Exception as f:
-            self.b.hinweis(f"Weboberfläche: {type(f).__name__}: {f}")
+            datenbank.hinweis(f"Weboberfläche: {type(f).__name__}: {f}")
             text = "❌ Das hat nicht geklappt. Details stehen im Protokoll des Bots."
         aufgabe["text"] = text.replace("**", "")
-        b.protokoll("warnung" if text[0] in "❌⚠" else "gut", text.lstrip("❌⚠️✅🟢🔴🔄 "))
+        datenbank.protokoll("warnung" if text[0] in "❌⚠" else "gut", text.lstrip("❌⚠️✅🟢🔴🔄 "))
         aufgabe["laeuft"] = False
         self.uebersicht_cache = None
 
     # ----- Einstellungen -----
 
     async def einstellungen(self, request: web.Request) -> web.Response:
-        b = self.b
         return web.json_response(
             {
-                "name": b.SERVER_NAME,
-                "dienste": [{"name": n, "adresse": a} for n, a in b.DIENSTE],
-                "platte": b.WARN_PLATTE,
-                "ram": b.WARN_RAM,
-                "stunde": b.BERICHT_STUNDE,
-                "temperatur": b.WARN_TEMP,
+                "name": konfig.SERVER_NAME,
+                "dienste": [{"name": n, "adresse": a} for n, a in konfig.DIENSTE],
+                "platte": konfig.WARN_PLATTE,
+                "ram": konfig.WARN_RAM,
+                "stunde": konfig.BERICHT_STUNDE,
+                "temperatur": konfig.WARN_TEMP,
                 "links": self.links(),
             }
         )
 
     async def einstellungen_speichern(self, request: web.Request) -> web.Response:
-        b = self.b
         daten = await lies_json(request)
         try:
             name = sauber(daten["name"], "Name", 60)
@@ -436,16 +435,16 @@ class Web:
             "WARN_TEMP": str(temperatur),
         }
         async with self.env_sperre:
-            await asyncio.to_thread(env_aendern, b.ORDNER / ".env", neu)
+            await asyncio.to_thread(env_aendern, konfig.ORDNER / ".env", neu)
             liste = [{"name": n, "adresse": a} for n, a in links]
             privat_schreiben(LINKDATEI, json.dumps(liste, ensure_ascii=False))
         # gilt sofort, ohne Neustart
-        weg = {f"dienst:{n}" for n, _ in b.DIENSTE} - {f"dienst:{n}" for n, _ in dienste}
-        b.bot.warn.aktiv -= weg
-        b.SERVER_NAME, b.DIENSTE = name, dienste
-        b.WARN_PLATTE, b.WARN_RAM, b.BERICHT_STUNDE = platte, ram, stunde
-        b.WARN_TEMP = temperatur
-        b.protokoll("aktion", f"Einstellungen geändert (Weboberfläche, {request.remote})")
+        weg = {f"dienst:{n}" for n, _ in konfig.DIENSTE} - {f"dienst:{n}" for n, _ in dienste}
+        kern.bot.warn.aktiv -= weg
+        konfig.SERVER_NAME, konfig.DIENSTE = name, dienste
+        konfig.WARN_PLATTE, konfig.WARN_RAM, konfig.BERICHT_STUNDE = platte, ram, stunde
+        konfig.WARN_TEMP = temperatur
+        datenbank.protokoll("aktion", f"Einstellungen geändert (Weboberfläche, {request.remote})")
         self.uebersicht_cache = None
         return web.json_response({"ok": True})
 
@@ -460,7 +459,7 @@ class Web:
     def kanaele(self) -> dict[int, object]:
         """Alle Textkanäle, in denen der Bot schreiben darf."""
         gefunden = {}
-        for server in self.b.bot.guilds:
+        for server in kern.bot.guilds:
             for kanal in server.text_channels:
                 rechte = kanal.permissions_for(server.me)
                 if rechte.view_channel and rechte.send_messages:
@@ -468,18 +467,25 @@ class Web:
         return gefunden
 
     async def discord_stand(self, request: web.Request) -> web.Response:
-        mehrere = len(self.b.bot.guilds) > 1
+        mehrere = len(kern.bot.guilds) > 1
         # IDs als Text, weil JavaScript so große Zahlen rundet
         return web.json_response(
             {
-                "warnkanal": str(self.b.bot.warn.kanal or ""),
-                "heim": str(self.b.bot.heim_id or ""),
-                "server": [{"id": str(s.id), "name": s.name} for s in self.b.bot.guilds],
-                "einladung": self.b.bot.einladung(),
-                "beitritte": self.b.bot.sieht_beitritte,
+                "warnkanal": str(kern.bot.warn.kanal or ""),
+                "heim": str(kern.bot.heim_id or ""),
+                "server": [
+                    {"id": str(s.id), "name": s.name, "aus": sorted(kern.bot.ausgeschaltet(s.id))}
+                    for s in kern.bot.guilds
+                ],
+                "bereiche": {k: name for k, (name, _) in kern.BEREICHE.items()},
+                "einladung": kern.bot.einladung(),
+                "beitritte": kern.bot.sieht_beitritte,
                 "kanaele": [
-                    {"id": str(k.id), "name": f"#{k.name}" + (f" ({k.guild.name})" if mehrere else ""),
-                     "daheim": k.guild.id == self.b.bot.heim_id}
+                    {
+                        "id": str(k.id),
+                        "name": f"#{k.name}" + (f" ({k.guild.name})" if mehrere else ""),
+                        "daheim": k.guild.id == kern.bot.heim_id,
+                    }
                     for k in self.kanaele().values()
                 ],
             }
@@ -487,32 +493,54 @@ class Web:
 
     async def discord_heim(self, request: web.Request) -> web.Response:
         gewaehlt = str((await lies_json(request)).get("server") or "")
-        server = {str(s.id): s for s in self.b.bot.guilds}.get(gewaehlt)
+        server = {str(s.id): s for s in kern.bot.guilds}.get(gewaehlt)
         if server is None:
             return fehler("Auf diesem Server ist der Bot nicht.", 404)
-        if server.id != self.b.bot.heim_id:
+        if server.id != kern.bot.heim_id:
             try:
-                await self.b.bot.heim_setzen(server.id)
+                await kern.bot.heim_setzen(server.id)
             except discord.HTTPException:
                 return fehler("Discord hat die Änderung abgelehnt.", 502)
             self.uebersicht_cache = None
-            self.b.protokoll("aktion", f"Heimserver ist jetzt {server.name} (Weboberfläche, {request.remote})")
+            datenbank.protokoll(
+                "aktion", f"Heimserver ist jetzt {server.name} (Weboberfläche, {request.remote})"
+            )
         return web.json_response({"ok": True})
+
+    async def discord_funktionen(self, request: web.Request) -> web.Response:
+        """Schaltet Bereiche für einen Server ein oder aus."""
+        daten = await lies_json(request)
+        server = {str(s.id): s for s in kern.bot.guilds}.get(str(daten.get("server")))
+        aus = daten.get("aus")
+        if server is None:
+            return fehler("Auf diesem Server ist der Bot nicht.", 404)
+        if not isinstance(aus, list) or not all(isinstance(a, str) and a in kern.BEREICHE for a in aus):
+            return fehler("Diese Funktion gibt es nicht.", 400)
+        kern.bot.server_setzen(server.id, aus=sorted(set(aus)) or None)
+        namen = ", ".join(kern.BEREICHE[a][0] for a in sorted(set(aus))) or "nichts"
+        datenbank.protokoll(
+            "aktion", f"Ausgeschaltet auf {server.name}: {namen} (Weboberfläche, {request.remote})"
+        )
+        try:
+            sofort = await kern.anmelden_mit_frist()
+        except discord.HTTPException:
+            sofort = False  # die Sperre gilt trotzdem schon, nur die Liste in Discord ist noch alt
+        return web.json_response({"ok": True, "sofort": sofort})
 
     async def discord_warnungen(self, request: web.Request) -> web.Response:
         gewaehlt = str((await lies_json(request)).get("kanal") or "")
         wer = f"Weboberfläche, {request.remote}"
         self.uebersicht_cache = None
         if not gewaehlt:
-            self.b.warnungen_ausschalten(wer)
+            homelab.warnungen_ausschalten(wer)
             return web.json_response({"ok": True})
         kanal = {str(i): k for i, k in self.kanaele().items()}.get(gewaehlt)
         if kanal is None:
             return fehler("In diesem Kanal darf der Bot nicht schreiben.", 404)
-        if kanal.guild.id != self.b.bot.heim_id:
+        if kanal.guild.id != kern.bot.heim_id:
             return fehler("Warnungen gehen nur auf dem Heimserver.", 409)
         try:
-            await self.b.warnungen_einschalten(kanal, wer)
+            await homelab.warnungen_einschalten(kanal, wer)
         except discord.HTTPException:
             return fehler("Discord hat die Nachricht abgelehnt.", 502)
         return web.json_response({"ok": True})
@@ -529,7 +557,9 @@ class Web:
             await kanal.send(text, allowed_mentions=discord.AllowedMentions(everyone=False))
         except discord.HTTPException:
             return fehler("Discord hat die Nachricht abgelehnt.", 502)
-        self.b.protokoll("aktion", f"Nachricht in #{kanal.name} gesendet (Weboberfläche, {request.remote})")
+        datenbank.protokoll(
+            "aktion", f"Nachricht in #{kanal.name} gesendet (Weboberfläche, {request.remote})"
+        )
         return web.json_response({"ok": True})
 
     # ----- Sounds -----
@@ -537,20 +567,18 @@ class Web:
     async def sounds(self, request: web.Request) -> web.Response:
         return web.json_response(
             {
-                **self.b.sound_einstellungen(),
+                **soundbefehle.sound_einstellungen(),
                 "sounds": [
-                    {k: s[k] for k in ("id", "name", "dauer", "befehl")} for s in self.b.sounds_lesen()
+                    {k: s[k] for k in ("id", "name", "dauer", "befehl")} for s in soundbefehle.sounds_lesen()
                 ],
             }
         )
 
     async def sound_datei(self, request: web.Request) -> web.StreamResponse:
         kennung = request.match_info["id"]
-        if not any(s["id"] == kennung for s in self.b.sounds_lesen()):
+        if not any(s["id"] == kennung for s in soundbefehle.sounds_lesen()):
             return fehler("Diesen Sound gibt es nicht.", 404)
-        return web.FileResponse(
-            self.b.SOUNDORDNER / f"{kennung}.ogg", headers={"Content-Type": "audio/ogg"}
-        )
+        return web.FileResponse(konfig.SOUNDORDNER / f"{kennung}.ogg", headers={"Content-Type": "audio/ogg"})
 
     async def sound_neu(self, request: web.Request) -> web.Response:
         try:
@@ -558,7 +586,7 @@ class Web:
         except ValueError as f:
             return fehler(str(f), 400)
         befehl = request.query.get("befehl")
-        if befehl not in self.b.sound_einstellungen()["befehle"]:
+        if befehl not in soundbefehle.sound_einstellungen()["befehle"]:
             return fehler("Diesen Befehl gibt es nicht.", 400)
         if self.sound_sperre.locked():
             return fehler("Es wird gerade schon ein Sound umgewandelt.", 409)
@@ -573,12 +601,14 @@ class Web:
                             return fehler("Die Datei ist größer als 20 MB.", 413)
                         f.write(stueck)
                 try:
-                    await self.b.sound_hinzufuegen(name, quelle, befehl)
+                    await soundbefehle.sound_hinzufuegen(name, quelle, befehl)
                 except ValueError as f:
                     return fehler(str(f), 400)
                 except ImportError:
                     return fehler("Der Umwandler fehlt. Spiele das Update noch einmal ein.", 500)
-        self.b.protokoll("aktion", f"Sound {name} bei /{befehl} hinzugefügt (Weboberfläche, {request.remote})")
+        datenbank.protokoll(
+            "aktion", f"Sound {name} bei /{befehl} hinzugefügt (Weboberfläche, {request.remote})"
+        )
         return web.json_response({"ok": True})
 
     async def soundbefehl(self, request: web.Request) -> web.Response:
@@ -589,16 +619,16 @@ class Web:
         async with self.sound_sperre:
             try:
                 if daten.get("aktion") == "neu":
-                    name, sofort = await self.b.soundbefehl_anlegen(name)
+                    name, sofort = await soundbefehle.soundbefehl_anlegen(name)
                     was = "angelegt"
                 elif daten.get("aktion") == "loeschen":
-                    await self.b.soundbefehl_loeschen(name)
+                    await soundbefehle.soundbefehl_loeschen(name)
                     was = "gelöscht"
                 else:
                     return fehler("Unbekannte Aktion.", 400)
             except ValueError as f:
                 return fehler(str(f), 400)
-        self.b.protokoll("aktion", f"Befehl /{name} {was} (Weboberfläche, {request.remote})")
+        datenbank.protokoll("aktion", f"Befehl /{name} {was} (Weboberfläche, {request.remote})")
         return web.json_response({"ok": True, "name": name, "sofort": sofort})
 
     async def sound_pause(self, request: web.Request) -> web.Response:
@@ -606,17 +636,20 @@ class Web:
             pause = ganzzahl((await lies_json(request)).get("sekunden"), 0, 3600, "Wartezeit")
         except ValueError as f:
             return fehler(str(f), 400)
-        self.b.sound_einstellungen_schreiben(pause=pause)
-        self.b.protokoll(
+        soundbefehle.sound_einstellungen_schreiben(pause=pause)
+        datenbank.protokoll(
             "aktion", f"Wartezeit für Sounds: {pause} Sekunden (Weboberfläche, {request.remote})"
         )
         return web.json_response({"ok": True})
 
     async def sound_weg(self, request: web.Request) -> web.Response:
-        eintrag = self.b.sound_loeschen(str((await lies_json(request)).get("id")))
+        eintrag = soundbefehle.sound_loeschen(str((await lies_json(request)).get("id")))
         if eintrag is None:
             return fehler("Diesen Sound gibt es nicht.", 404)
-        self.b.protokoll("aktion", f"Sound {eintrag['name']} bei /{eintrag['befehl']} gelöscht (Weboberfläche, {request.remote})")
+        datenbank.protokoll(
+            "aktion",
+            f"Sound {eintrag['name']} bei /{eintrag['befehl']} gelöscht (Weboberfläche, {request.remote})",
+        )
         return web.json_response({"ok": True})
 
     # ----- Gerät und Updates -----
@@ -626,7 +659,7 @@ class Web:
 
         async def beenden() -> None:
             await asyncio.sleep(1)
-            await self.b.bot.close()
+            await kern.bot.close()
 
         task = asyncio.create_task(beenden())
         self.laufend.add(task)
@@ -638,17 +671,17 @@ class Web:
         if not os.getenv("INVOCATION_ID"):  # setzt nur systemd
             return fehler("Das geht nur, wenn der Bot als Dienst auf dem Pi läuft.", 409)
         if aktion == "bot":
-            self.b.protokoll("aktion", f"Bot neu gestartet (Weboberfläche, {request.remote})")
+            datenbank.protokoll("aktion", f"Bot neu gestartet (Weboberfläche, {request.remote})")
             self.spaeter_beenden()
             return web.json_response({"ok": True})
         if aktion != "pi":
             return fehler("Unbekannte Aktion.", 400)
         if await self.pi_laeuft() == "installieren":
             return fehler("Gerade werden Updates installiert. Warte, bis sie fertig sind.", 409)
-        self.b.protokoll("aktion", f"Pi neu gestartet (Weboberfläche, {request.remote})")
+        datenbank.protokoll("aktion", f"Pi neu gestartet (Weboberfläche, {request.remote})")
         code, ausgabe = await laufen_lassen(*ALS_ROOT, "/usr/bin/systemctl", "reboot")
         if code:
-            self.b.hinweis(f"Pi-Neustart: {ausgabe}")
+            datenbank.hinweis(f"Pi-Neustart: {ausgabe}")
             return fehler("Der Pi erlaubt das nicht. Führe install-pi.sh noch einmal aus.", 502)
         return web.json_response({"ok": True})
 
@@ -661,16 +694,15 @@ class Web:
         return None
 
     async def pi_stand(self, request: web.Request) -> web.Response:
-        b = self.b
-        if not b.PI_SKRIPT.exists():
+        if not raspberry.PI_SKRIPT.exists():
             return web.json_response({"eingerichtet": False})
         laeuft = await self.pi_laeuft()
-        ergebnis = b.pi_ergebnis()
-        pakete = [] if laeuft else await b.pi_pakete()
+        ergebnis = raspberry.pi_ergebnis()
+        pakete = [] if laeuft else await raspberry.pi_pakete()
         fehlertext = ""
         if ergebnis.get("ok") is False:
             try:
-                text = (b.PI_ORDNER / "protokoll").read_text(encoding="utf-8", errors="replace")
+                text = (raspberry.PI_ORDNER / "protokoll").read_text(encoding="utf-8", errors="replace")
                 fehlertext = "\n".join(text.strip().splitlines()[-8:])[-1500:]
             except OSError:
                 pass
@@ -678,14 +710,13 @@ class Web:
             {
                 "eingerichtet": True,
                 "laeuft": laeuft,
-                "anzahl": b.anzahl_updates(pakete) if pakete else "",
+                "anzahl": raspberry.anzahl_updates(pakete) if pakete else "",
                 "pakete": [
-                    {"name": p.name, "alt": p.alt, "neu": p.neu, "sicherheit": p.sicherheit}
-                    for p in pakete
+                    {"name": p.name, "alt": p.alt, "neu": p.neu, "sicherheit": p.sicherheit} for p in pakete
                 ],
                 "ergebnis": ergebnis,
                 "fehlertext": fehlertext,
-                "neustart": b.pi_neustart_noetig(),
+                "neustart": raspberry.pi_neustart_noetig(),
             }
         )
 
@@ -695,7 +726,7 @@ class Web:
             return fehler("Unbekannte Aktion.", 400)
         if aktion == "installieren" and not self.freigegeben(request):
             return fehler("Bitte das Passwort noch einmal eingeben.", 403)
-        if not self.b.PI_SKRIPT.exists():
+        if not raspberry.PI_SKRIPT.exists():
             return fehler("Führe zuerst install-pi.sh auf dem Pi aus.", 409)
         if await self.pi_laeuft():
             return fehler("Es läuft schon etwas. Warte kurz.", 409)
@@ -703,10 +734,10 @@ class Web:
             *ALS_ROOT, "/usr/bin/systemctl", "start", "--no-block", f"overwatch-{aktion}.service"
         )
         if code:
-            self.b.hinweis(f"Pi-Updates: {ausgabe}")
+            datenbank.hinweis(f"Pi-Updates: {ausgabe}")
             return fehler("Der Pi erlaubt das nicht. Führe install-pi.sh noch einmal aus.", 502)
         if aktion == "installieren":
-            self.b.protokoll("aktion", f"Pi-Updates gestartet (Weboberfläche, {request.remote})")
+            datenbank.protokoll("aktion", f"Pi-Updates gestartet (Weboberfläche, {request.remote})")
         return web.json_response({"ok": True})
 
     def update_problem(self, request: web.Request) -> web.Response | None:
@@ -723,15 +754,15 @@ class Web:
             dateien = update_lesen(inhalt)
             if neuer:
                 version = re.search(rb'^VERSION = "([0-9.]+)"', dateien["bot.py"], re.M)
-                zahl = self.b.version_zahl
-                if not version or zahl(version[1].decode()) <= zahl(self.b.VERSION):
+                zahl = versionen.version_zahl
+                if not version or zahl(version[1].decode()) <= zahl(konfig.VERSION):
                     raise ValueError("GitHub liefert noch die alte Version. Versuch es in ein paar Minuten.")
             await update_pruefen(dateien)
         except ValueError as f:
-            self.b.protokoll("warnung", f"Update abgelehnt: {f}")
+            datenbank.protokoll("warnung", f"Update abgelehnt: {f}")
             return fehler(str(f), 400)
         await asyncio.to_thread(update_einspielen, dateien)
-        self.b.protokoll("system", f"Update eingespielt ({woher})")
+        datenbank.protokoll("system", f"Update eingespielt ({woher})")
         self.spaeter_beenden()
         return web.json_response({"ok": True})
 
@@ -746,11 +777,11 @@ class Web:
             return await self.update_ausfuehren(inhalt, f"ZIP, {request.remote}", False)
 
     async def version(self, request: web.Request) -> web.Response:
-        return web.json_response({"version": self.b.VERSION, "neu": self.b.bot.neue_version})
+        return web.json_response({"version": konfig.VERSION, "neu": kern.bot.neue_version})
 
     async def version_suchen(self, request: web.Request) -> web.Response:
         try:
-            await self.b.neue_version_suchen()
+            await versionen.neue_version_suchen()
         except (*FEHLER, KeyError, TypeError):
             return fehler("GitHub ist gerade nicht erreichbar.", 502)
         return await self.version(request)
@@ -762,9 +793,7 @@ class Web:
         async with self.update_sperre:
             inhalt = bytearray()
             try:
-                async with self.session.get(
-                    PROJEKT_ZIP, timeout=aiohttp.ClientTimeout(total=180)
-                ) as antwort:
+                async with self.session.get(PROJEKT_ZIP, timeout=aiohttp.ClientTimeout(total=180)) as antwort:
                     antwort.raise_for_status()
                     async for stueck in antwort.content.iter_chunked(65536):
                         inhalt += stueck
@@ -777,10 +806,10 @@ class Web:
     # ----- Fehlerliste und Sicherung -----
 
     async def fehlerliste(self, request: web.Request) -> web.Response:
-        return web.json_response(await asyncio.to_thread(self.b.fehler_lesen))
+        return web.json_response(await asyncio.to_thread(datenbank.fehler_lesen))
 
     async def fehler_leeren(self, request: web.Request) -> web.Response:
-        await asyncio.to_thread(self.b.fehler_leeren)
+        await asyncio.to_thread(datenbank.fehler_leeren)
         return web.json_response({"ok": True})
 
     async def sicherung_stand(self, request: web.Request) -> web.Response:
@@ -795,7 +824,7 @@ class Web:
 
     async def sicherung_laden(self, request: web.Request) -> web.Response:
         inhalt = await asyncio.to_thread(sicherung.erstellen)
-        self.b.protokoll("aktion", f"Sicherung heruntergeladen (Weboberfläche, {request.remote})")
+        datenbank.protokoll("aktion", f"Sicherung heruntergeladen (Weboberfläche, {request.remote})")
         name = time.strftime("overwatch-sicherung-%Y-%m-%d.zip")
         return web.Response(
             body=inhalt,
@@ -816,15 +845,13 @@ class Web:
             except ValueError as f:
                 return fehler(str(f), 400)
         async with self.env_sperre:
-            await asyncio.to_thread(
-                env_aendern, self.b.ORDNER / ".env", {"SICHERUNG_ORDNER": ordner}
-            )
+            await asyncio.to_thread(env_aendern, konfig.ORDNER / ".env", {"SICHERUNG_ORDNER": ordner})
         if ordner:
             try:
                 await asyncio.to_thread(sicherung.automatisch)
             except (OSError, ValueError) as f:
                 return fehler(f"Die Sicherung dorthin klappt nicht: {f}", 400)
-        self.b.protokoll("aktion", f"Sicherungsordner geändert (Weboberfläche, {request.remote})")
+        datenbank.protokoll("aktion", f"Sicherungsordner geändert (Weboberfläche, {request.remote})")
         return web.json_response({"ok": True})
 
     async def sicherung_zurueck(self, request: web.Request) -> web.Response:
@@ -840,17 +867,14 @@ class Web:
                 await asyncio.to_thread(sicherung.einspielen, dateien, env_aendern, sauber)
             except (ValueError, AttributeError) as f:
                 return fehler(str(f) or "Die Sicherung ist beschädigt.", 400)
-            self.b.protokoll("system", f"Sicherung wiederhergestellt (Weboberfläche, {request.remote})")
+            datenbank.protokoll("system", f"Sicherung wiederhergestellt (Weboberfläche, {request.remote})")
             self.spaeter_beenden()
         return web.json_response({"ok": True})
 
     async def befehle_anmelden(self, request: web.Request) -> web.Response:
         """Meldet alle Befehle neu an, falls in Discord welche fehlen."""
-        b = self.b
         try:
-            if b.bot.heim_id is not None:
-                await asyncio.wait_for(b.anmelden(discord.Object(b.bot.heim_id), True), 20)
-            await asyncio.wait_for(b.anmelden(None, True), 20)
+            await asyncio.wait_for(kern.bot.befehle_anmelden(erzwingen=True), 40)
         except asyncio.TimeoutError:
             return fehler("Discord bremst gerade. Versuch es in einer Stunde noch einmal.", 502)
         except discord.HTTPException:
@@ -884,8 +908,11 @@ def lies_adressen(eintraege) -> list[tuple[str, str]]:
 async def laufen_lassen(*befehl: str, ordner: Path | None = None, sekunden: int = 60) -> tuple[int, str]:
     try:
         p = await asyncio.create_subprocess_exec(
-            *befehl, cwd=ordner, stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            *befehl,
+            cwd=ordner,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
         )
     except OSError as f:
         return 1, str(f)
@@ -904,7 +931,7 @@ def update_lesen(inhalt: bytes) -> dict[str, bytes]:
         with zipfile.ZipFile(io.BytesIO(inhalt)) as z:
             for info in z.infolist():
                 ordner, _, name = info.filename.rpartition("/")
-                # neue Programmteile einer späteren Version dürfen dazukommen
+                # dazu alle Programmteile, auch neue einer späteren Version
                 erlaubt = name in UPDATE_DATEIEN or re.fullmatch(r"[a-z][a-z_]{0,40}\.(py|html)", name)
                 # von GitHub geladene ZIPs haben noch einen Ordner mit dem Projektnamen davor
                 if not re.fullmatch(r"(?:[\w.-]+/)?status-bot|", ordner) or not erlaubt:
@@ -926,8 +953,15 @@ async def update_pruefen(dateien: dict[str, bytes]) -> None:
         for datei, inhalt in dateien.items():
             (ordner / datei).write_bytes(inhalt)
         code, ausgabe = await laufen_lassen(
-            sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check",
-            "-r", str(ordner / "requirements.txt"), sekunden=900,
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-q",
+            "--disable-pip-version-check",
+            "-r",
+            str(ordner / "requirements.txt"),
+            sekunden=900,
         )
         if code:
             print(f"Update, pip: {ausgabe}")
@@ -1021,11 +1055,11 @@ def env_aendern(datei: Path, neu: dict[str, str]) -> None:
 # ---------- Start ----------
 
 
-async def starten(bot_modul, port: int) -> web.AppRunner | None:
+async def starten(port: int) -> web.AppRunner | None:
     if not PASSWORTDATEI.exists():
         print("Weboberfläche ist aus. Einschalten: Passwort festlegen mit 'python web.py'.")
         return None
-    w = Web(bot_modul)
+    w = Web()
     app = web.Application(middlewares=[w.schutz], client_max_size=64 * 1024)
     app.add_routes(
         [
@@ -1038,6 +1072,7 @@ async def starten(bot_modul, port: int) -> web.AppRunner | None:
             web.get("/api/protokoll", w.protokoll),
             web.get("/api/discord", w.discord_stand),
             web.post("/api/discord/heim", w.discord_heim),
+            web.post("/api/discord/funktionen", w.discord_funktionen),
             web.get("/api/sounds", w.sounds),
             web.get("/api/sounds/{id}", w.sound_datei),
             web.post("/api/sounds", w.sound_neu),

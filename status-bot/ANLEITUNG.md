@@ -33,24 +33,22 @@ Der Bot ist online, solange das Fenster offen ist. Den Token später ändern: Da
 Am besten läuft der Bot auf einem Raspberry Pi. Dann bleibt er online, wenn der Server aus ist, und meldet den Ausfall selbst. Gebraucht wird Raspberry Pi OS in der **64-Bit**-Version. Der Pi muss im selben Heimnetz sein wie der Server.
 
 1. Den Bot auf dem PC beenden. Er darf nur an einer Stelle laufen.
-2. Den Ordner auf den Pi kopieren. In der CMD auf dem PC, im Ordner `status-bot`:
+2. Vom PC aus auf den Pi gehen: `ssh BENUTZER@IP-DES-PI`
+3. Dort die neueste Version holen und einrichten:
 
    ```
-   ssh BENUTZER@IP-DES-PI "mkdir -p status-bot"
-   scp .env bot.py web.py sicherung.py web.html requirements.txt env-vorlage.txt install-pi.sh BENUTZER@IP-DES-PI:status-bot/
-   ```
-
-3. Auf dem Pi einrichten:
-
-   ```
-   ssh BENUTZER@IP-DES-PI
+   sudo apt install -y git
+   git clone --depth 1 https://github.com/limrshinox/Serverbot
+   cp -r Serverbot/status-bot ~/ && rm -rf Serverbot
    bash status-bot/install-pi.sh
    ```
+
+   Das Skript fragt nach dem Discord-Token und einem Passwort für die Weboberfläche.
 
 4. In Discord `/live` und `/warnungen` noch einmal ausführen, denn diese Einstellungen bleiben auf dem PC.
 
 Die `.env` später ändern: `nano ~/status-bot/.env`, danach `sudo systemctl restart status-bot`.
-Neue Dateien einspielen: wie in Schritt 2 kopieren, aber **ohne** `.env`, und das Skript noch einmal starten. Sonst gehen Einstellungen verloren, die du auf dem Pi geändert hast.
+Neue Versionen installierst du über die Weboberfläche.
 Solange die PROXMOX-Zeilen leer sind, zeigt der Bot die Werte des Pi.
 
 ## Discord-Funktionen
@@ -70,6 +68,10 @@ Einmal einrichten:
 3. Für Begrüßung und Auto-Rolle im Discord Developer Portal unter "Bot" den "Server Members Intent" einschalten und den Bot neu starten.
 
 Rollen mit Moderationsrechten vergibt der Bot nie automatisch oder per Knopf.
+
+## Funktionen pro Server
+
+In der Weboberfläche unter "Discord > Funktionen pro Server" schaltest du Moderation, Begrüßung, Rollen, Umfragen und Sounds für jeden Server einzeln ein oder aus. Ausgeschaltete Befehle verschwinden dort. Auf einem neuen Server ist zuerst alles eingeschaltet.
 
 ## Mehrere Discord-Server
 

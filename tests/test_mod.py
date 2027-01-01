@@ -2,8 +2,9 @@ import asyncio, sys, tempfile, json
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
-sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
-import discord, bot as b
+
+from fassade import b
+import discord
 from functools import total_ordering
 P=discord.Permissions
 @total_ordering
@@ -65,6 +66,6 @@ async def main():
     for an in(False,True):
         B.http_session=None; b.web.starten=AsyncMock(return_value=None); b.HEIMDATEI=D/"h"; b.MERKDATEI=D/"l"; b.WARNDATEI=D/"w"; B.application_info=AsyncMock(return_value=NS(team=None,owner=NS(id=1),flags=NS(gateway_guild_members=False,gateway_guild_members_limited=an)))
         for l in ("aktualisieren","ueberwachen","aufzeichnen","lebenszeichen","pi_updates_melden","version_melden","nachts_sichern"): setattr(B,l,MagicMock())
-        b.SOUNDORDNER=D/"s"; [B.tree.remove_command(x) for x in ("aidaa","uganda")]; await B.setup_hook(); await B.http_session.close(); assert B.intents.members is an and B.intents.guilds
+        b.SOUNDORDNER=D/"s"; [B.tree.add_command(c) for c in B.allgemeine_befehle]; await B.setup_hook(); await B.http_session.close(); assert B.intents.members is an and B.intents.guilds
     print("MOD OK")
 asyncio.run(main())

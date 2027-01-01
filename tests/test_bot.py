@@ -2,10 +2,10 @@ import asyncio, hashlib, json, ssl, subprocess, sys, tempfile, os
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
-sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
+
 import aiohttp, discord
 from aiohttp import web
-import bot as b
+from fassade import b
 
 
 class _N:

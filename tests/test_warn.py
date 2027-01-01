@@ -3,8 +3,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
-sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
-import discord, bot as b
+
+from fassade import b
+import discord
 G=2**30; now=int(time.time())
 class _N:
     def read_text(s,**k): raise OSError

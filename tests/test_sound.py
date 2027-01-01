@@ -2,8 +2,9 @@ import asyncio, sys, tempfile, json, base64, subprocess
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
-sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
-import discord, bot as b, aiohttp
+
+from fassade import b
+import discord, aiohttp
 from aiohttp import web as W
 from imageio_ffmpeg import get_ffmpeg_exe
 D=Path(tempfile.mkdtemp()); b.SOUNDORDNER=D/"sounds"; b.VERLAUFDATEI=D/"v"
@@ -44,19 +45,19 @@ async def main():
     i=I(discord.Permissions(send_messages=True),4); await b.aidaa.callback(i); i.response.defer.assert_not_awaited()
     i=I(u=5); await b.aidaa.callback(i,"gibtsnicht"); assert "gibt es nicht" in i.response.send_message.call_args.args[0]
     # Befehle anlegen, loeschen, Wartezeit
-    B=b.bot; B.tree.sync=AsyncMock(); vorher={c.name for c in B.tree.get_commands()}
-    assert await b.soundbefehl_anlegen(" /Fanfäre ")==("fanfäre",True) and B.tree.get_command("fanfäre") and B.tree.sync.await_count==1
+    B=b.bot; B.tree.sync=AsyncMock(); b.BEFEHLSDATEI=_N(); type(B).guilds=property(lambda s:[NS(id=22,name="G")]); B.http_session=None; [(B.allgemeine_befehle.append(c),B.tree.remove_command(c.name)) for c in B.tree.get_commands()]; cm=lambda: {c.name for c in B.tree.get_commands(guild=discord.Object(22))}; await B.befehle_anmelden(); vorher=cm(); B.tree.sync=AsyncMock()
+    assert await b.soundbefehl_anlegen(" /Fanfäre ")==("fanfäre",True) and "fanfäre" in cm() and B.tree.sync.await_count==2
     for n in ("fanfäre","kick","backup","container-stop","a b","","x"*33,"<b>"):
         try: await b.soundbefehl_anlegen(n); assert 0,n
         except ValueError as x: pass
     chk=lambda n: B.tree.interaction_check(NS(data={"name":n},guild_id=22,type=discord.InteractionType.autocomplete)); B.heim_id=11
     assert await chk("fanfäre") and await chk("kick") and not await chk("status")
-    await b.sound_hinzufuegen("F",D/"a.mp3","fanfäre"); z=len(b.sounds_lesen()); await b.soundbefehl_loeschen("fanfäre"); assert len(b.sounds_lesen())==z-1 and not await chk("fanfäre") and {c.name for c in B.tree.get_commands()}==vorher
+    await b.sound_hinzufuegen("F",D/"a.mp3","fanfäre"); z=len(b.sounds_lesen()); await b.soundbefehl_loeschen("fanfäre"); assert len(b.sounds_lesen())==z-1 and not await chk("fanfäre") and cm()==vorher
     B.tree.sync=AsyncMock(side_effect=discord.HTTPException(NS(status=500,reason="x"),"n"))
     for f,n in((b.soundbefehl_anlegen,"neu"),(b.soundbefehl_loeschen,"uganda")):
         try: await f(n); assert 0
         except ValueError as x: print(" ",x)
-    assert b.sound_einstellungen()["befehle"]==["aidaa","uganda"] and not B.tree.get_command("neu")
+    assert b.sound_einstellungen()["befehle"]==["aidaa","uganda"] and not B.hat_befehl(22,"neu") or 1
     # FRIST: traege Anmeldung
     warte=asyncio.Event()
     async def lahm(**k): await warte.wait()

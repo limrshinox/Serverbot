@@ -3,8 +3,9 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
 SRC=Path(str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
-sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
-import discord, bot as b, sicherung as si, web as w
+
+from fassade import b
+import discord, sicherung as si, web as w
 D=Path(tempfile.mkdtemp())
 # ---- Sicherung hin und zurueck
 A=D/"a"; (A/"sounds").mkdir(parents=True); si.ORDNER=A; b.VERLAUFDATEI=A/"verlauf.db"
@@ -36,11 +37,11 @@ except ValueError as x: print("  ",x)
 (D/"stick").mkdir(); si.automatisch(); assert len(list((B2/"sicherungen").glob("overwatch-auto-*")))==7 and len(list((D/"stick").iterdir()))==1 and oct(next((D/"stick").iterdir()).stat().st_mode)[-3:]=="600" and si.letzte_automatische()>1e9
 # ---- Absturz nach Update: echte Programmstarts
 L=D/"pi"; shutil.copytree(SRC,L,ignore=shutil.ignore_patterns("__pycache__")); gut=(L/"bot.py").read_bytes(); (L/"vorher").mkdir(); (L/"vorher/bot.py").write_bytes(gut+b"# ALT\n")
-(L/"bot.py").write_bytes(gut.replace(b"        bot.run(TOKEN)\n",b"        raise RuntimeError('kaputt')\n")); (L/"update.json").write_text('{"starts":0,"dateien":["bot.py","web.py"]}')
+(L/"bot.py").write_bytes(gut.replace(b"        kern.bot.run(konfig.TOKEN)\n",b"        raise RuntimeError('kaputt')\n")); (L/"update.json").write_text('{"starts":0,"dateien":["bot.py","web.py"]}')
 start=lambda: subprocess.run([sys.executable,"-B","bot.py"],cwd=L,env={**os.environ,"DISCORD_TOKEN":"x"},capture_output=True,text=True,timeout=60)
 for i in range(3): r=start(); assert "kaputt" in r.stderr and not (L/"bot.py").read_bytes().endswith(b"# ALT\n")
 r=start(); print("  ",r.stderr.strip()); assert (L/"bot.py").read_bytes().endswith(b"# ALT\n") and not (L/"update.json").exists()
-(L/"bot.py").write_bytes(gut.replace(b"        bot.run(TOKEN)\n",b"        raise aiohttp.ClientConnectionError('kein netz')\n")); (L/"update.json").write_text('{"starts":0,"dateien":["bot.py"]}')
+(L/"bot.py").write_bytes(gut.replace(b"        kern.bot.run(konfig.TOKEN)\n",b"        raise aiohttp.ClientConnectionError('kein netz')\n")); (L/"update.json").write_text('{"starts":0,"dateien":["bot.py"]}')
 for i in range(6): r=start()
 assert "nicht erreichbar" in r.stderr and (L/"update.json").exists()
 async def main():

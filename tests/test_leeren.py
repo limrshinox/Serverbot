@@ -1,8 +1,9 @@
 import asyncio, sys
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
-sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
-import discord, bot as b
+
+from fassade import b
+import discord
 P=discord.Permissions
 def mk(user=P(manage_messages=True),app=P(manage_messages=True,read_message_history=True)):
     i=MagicMock(); i.permissions=user; i.app_permissions=app

@@ -100,6 +100,9 @@ section { display: grid; gap: 40px; }
 .ereignis { display: grid; grid-template-columns: 9rem 1fr; gap: 4px 16px; padding: 10px 0; border-bottom: 1px solid var(--linie); }
 .ereignis.warnung > :last-child { color: var(--schlecht); }
 .block { display: grid; gap: 14px; }
+.schalter { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 8px; }
+.schalter label { display: flex; align-items: center; gap: 10px; min-height: 42px; cursor: pointer; }
+.schalter input { width: 20px; min-height: 20px; height: 20px; margin: 0; padding: 0; accent-color: var(--gut); }
 .farben { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .farben button { width: 42px; padding: 0; border-radius: 50%; }
 .farben button[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 3px; }
@@ -202,12 +205,17 @@ matchMedia("(prefers-color-scheme: light)").addEventListener("change", aussehen)
 
     <section id="discord" role="tabpanel" hidden>
       <div class="block">
-        <div><h2>Heimserver</h2><p class="leise">Nur dort gibt es Homelab-Befehle, Warnungen und Live-Anzeige. Moderation, Begrüßung, Rollen und Umfragen gehen auf jedem Server.</p></div>
+        <div><h2>Heimserver</h2><p class="leise">Nur dort gibt es Homelab-Befehle, Warnungen und Live-Anzeige. Was auf den Servern sonst geht, stellst du darunter ein.</p></div>
         <div class="zeile"><select id="d-heim" aria-label="Heimserver" style="flex:1 1 220px"></select><button id="d-heimknopf">Übernehmen</button></div>
         <p><a id="d-einladung" target="_blank" rel="noopener noreferrer" style="color:inherit">Bot einladen oder seine Rechte erneuern</a></p>
         <div class="knoepfe"><button id="d-anmelden">Befehle neu anmelden</button></div>
         <p class="leise" id="d-intent" hidden>Begrüßung und Auto-Rolle brauchen noch einen Schalter: Schalte im Discord Developer Portal unter „Bot“ den „Server Members Intent“ ein und starte den Bot neu.</p>
         <p class="meldung" id="d-heimmeldung" role="status"></p>
+      </div>
+      <div class="block">
+        <div><h2>Funktionen pro Server</h2><p class="leise">Ausgeschaltete Befehle verschwinden auf diesem Server. Einstellungen und Verwarnungen bleiben gespeichert.</p></div>
+        <div id="d-funktionen" style="display:grid;gap:20px"></div>
+        <p class="meldung" id="d-funktionsmeldung" role="status"></p>
       </div>
       <div class="block">
         <div><h2>Warnungen</h2><p class="leise">In welchen Kanal soll der Bot Warnungen schicken?</p></div>
@@ -615,12 +623,26 @@ $("f-leeren").onclick = async () => { try { await api("fehler/leeren", {}); } ca
 
 /* ---------- Discord ---------- */
 function melde(id, text, gut) { const m = $(id); m.style.color = gut ? "var(--gut)" : ""; m.textContent = text; }
+async function funktionen(server, reihe) {
+  const haken = [...reihe.querySelectorAll("input")]; haken.forEach(h => h.disabled = true);
+  melde("d-funktionsmeldung", "Speichere ...", true);
+  try {
+    const {sofort} = await api("discord/funktionen", {server: server.id, aus: haken.filter(h => !h.checked).map(h => h.value)});
+    melde("d-funktionsmeldung", `Gespeichert für ${server.name}. ` + (sofort ? "Lade Discord mit Strg+R neu." : "Discord ist gerade langsam, die Befehlsliste ändert sich dort etwas später."), true);
+  } catch (f) { melde("d-funktionsmeldung", f.message); await ladeDiscord(); }
+  haken.forEach(h => h.disabled = false);
+}
 async function ladeDiscord() {
   melde("d-meldung", "");
   try {
     const d = await api("discord"), wahl = k => el("option", {value: k.id}, k.name), bisher = $("d-kanal").value;
     $("d-warnkanal").replaceChildren(el("option", {value: ""}, "Aus"), ...d.kanaele.filter(k => k.daheim).map(wahl)); $("d-warnkanal").value = d.warnkanal;
     $("d-heim").replaceChildren(...(d.heim ? [] : [el("option", {value: ""}, "Bitte auswählen")]), ...d.server.map(wahl)); $("d-heim").value = d.heim;
+    $("d-funktionen").replaceChildren(...d.server.map(s => {
+      const reihe = el("div", {className: "schalter"}, ...Object.entries(d.bereiche).map(([k, name]) =>
+        el("label", {}, el("input", {type: "checkbox", value: k, checked: !s.aus.includes(k), onchange: () => funktionen(s, reihe)}), name)));
+      return el("div", {}, el("h3", {style: "font-size:1rem"}, s.name), reihe);
+    }));
     $("d-einladung").href = d.einladung; $("d-intent").hidden = d.beitritte;
     $("d-kanal").replaceChildren(...d.kanaele.map(wahl)); if (bisher) $("d-kanal").value = bisher;
   } catch (f) { melde("d-meldung", f.message); }

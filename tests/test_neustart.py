@@ -1,8 +1,9 @@
 import asyncio, ssl, subprocess, sys, tempfile
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
-sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
-import aiohttp, discord, bot as b
+
+from fassade import b
+import aiohttp, discord
 from aiohttp import web
 UP="UPID:pve:0001:02:AB:vzreboot:101:statusbot@pve!bot:"
 def mk(uid=1):
@@ -86,9 +87,9 @@ async def main():
         b.PVE_URL=url; b.bot.tree.sync=AsyncMock(); b.bot.application_info=AsyncMock(return_value=NS(team=None,owner=NS(id=42),flags=NS(gateway_guild_members=False,gateway_guild_members_limited=False)))
         async def hook():
             b.bot.aktualisieren=MagicMock(); b.bot.ueberwachen=MagicMock(); b.bot.aufzeichnen=MagicMock(); b.bot.lebenszeichen=MagicMock(); b.bot.pi_updates_melden=MagicMock(); b.bot.version_melden=MagicMock(); b.bot.nachts_sichern=MagicMock(); await b.bot.setup_hook(); await b.bot.http_session.close(); return
-        b.SOUNDORDNER=b.Path("/tmp/keine-sounds"); [b.bot.tree.remove_command(x) for x in ("aidaa","uganda")]; [b.bot.tree.add_command(c) for c in b.bot.heim_befehle]
-        await hook(); assert b.bot.besitzer_id==42 and len(b.bot.tree.get_commands())==18 and len(b.bot.heim_befehle)==soll-16
+        b.SOUNDORDNER=b.Path("/tmp/keine-sounds"); [b.bot.tree.add_command(c) for c in b.bot.allgemeine_befehle+b.bot.heim_befehle]; b.bot.allgemeine_befehle=[]; b.bot.heim_befehle=[]
+        await hook(); assert b.bot.besitzer_id==42 and len(b.bot.tree.get_commands())==0 and len(b.bot.allgemeine_befehle)==16 and len(b.bot.heim_befehle)==soll-16
     b.HEIMDATEI=b.Path("/tmp/heim-x.json")
-    [c.to_dict(b.bot.tree) for c in b.bot.tree.get_commands()]
+    [c.to_dict(b.bot.tree) for c in b.bot.allgemeine_befehle+b.bot.heim_befehle]
     await run.cleanup(); print("NEUSTART OK")
 asyncio.run(main())

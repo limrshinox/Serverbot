@@ -1,8 +1,9 @@
 import asyncio, os, sys, tempfile, time, math, random, json
 from pathlib import Path
 from unittest.mock import AsyncMock
-sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
-import aiohttp, bot as b, web as w
+
+from fassade import b
+import aiohttp, web as w
 G=2**30; D=Path(tempfile.mkdtemp()); serve="serve" in sys.argv
 class _N:
     def read_text(s,**k): raise OSError
@@ -10,7 +11,7 @@ class _N:
 b.BEFEHLSDATEI=_N()
 async def main():
     w.PASSWORTDATEI=D/"web.json"; w.LINKDATEI=D/"links.json"; b.WARNDATEI=D/"w.json"; b.eigene_temperatur=lambda:51.3; b.VERLAUFDATEI=D/"v.db"; b.ORDNER=D
-    assert await w.starten(b,8123) is None
+    assert await w.starten(8123) is None
     w.passwort_speichern("geheim-geheim"); assert oct(os.stat(D/"web.json").st_mode)[-3:]=="600" and "geheim" not in (D/"web.json").read_text()
     (D/".env").write_text("# hallo\r\nDISCORD_TOKEN=abc.def\r\nSERVER_NAME=Mein Server\r\nDIENSTE=\r\n")
     posts=[]; an={101:True,102:False,100:True}
@@ -47,7 +48,7 @@ async def main():
     type(b.bot).guilds=property(lambda s:[NS(text_channels=[ka,kb,kc],me=None,name="Mein Discord",id=11),NS(text_channels=[kf],me=None,name="Gilde",id=22)])
     b.bot.http_session=aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=3))
     rs=asyncio.sleep; b.asyncio.sleep=lambda t: rs(0.01)
-    run=await w.starten(b,8123)
+    run=await w.starten(8123)
     U="http://127.0.0.1:8123"; H={"X-Overwatch":"1"}
     async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True)) as s:
         async def get(p): 
@@ -92,6 +93,9 @@ async def main():
         assert (await post("/api/discord/warnungen",{"kanal":"1234567890123456789"}))[0]==200 and b.bot.warn.kanal==ka.id and ka.send.await_count==1
         assert (await post("/api/discord/warnungen",{"kanal":""}))[0]==200 and b.bot.warn.kanal is None
         assert (await post("/api/discord/warnungen",{"kanal":"77"}))[0]==409 and not kf.send.await_count
+        b.SERVERDATEI=D/"srv.json"; F=lambda s,a: post("/api/discord/funktionen",{"server":s,"aus":a})
+        assert (await F("99",[]))[0]==404 and (await F("11",["boese"]))[0]==400 and (await F("11","sounds"))[0]==400 and (await F("11",["sounds","rollen"]))[1]=={"ok":True,"sofort":True}
+        c,dc=await get("/api/discord"); assert dc["server"][0]["aus"]==["rollen","sounds"] and dc["server"][1]["aus"]==[] and len(dc["bereiche"])==5; await F("11",[]); assert json.loads((D/"srv.json").read_text())=={"11":{}}
         assert (await post("/api/discord/heim",{"server":"99"}))[0]==404; assert (await get("/api/discord"))[1]["heim"]=="11"
         await post("/api/discord/warnungen",{"kanal":"1234567890123456789"}); assert (await post("/api/discord/heim",{"server":"22"}))[0]==200 and b.bot.warn.kanal is None and b.bot.heim_id==22
         await post("/api/discord/heim",{"server":"11"})
@@ -110,14 +114,14 @@ async def main():
         await neu("Weg",T); c,l=await get("/api/sounds"); assert l["befehle"]==["aidaa","uganda"]; l=l["sounds"]; assert (await post("/api/sounds/loeschen",{"id":l[1]["id"]}))[0]==200 and (await post("/api/sounds/loeschen",{"id":"x"}))[0]==404
         # Freigabe, Geraet, Update
         import zipfile, io
-        SRC=Path(str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot")); live=D/"live"; live.mkdir(); w.UPDATE_DATEIEN=w.UPDATE_DATEIEN|{"sicherung.py"}; (live/"bot.py").write_text("alt"); (live/".env").write_text("T"); w.ORDNER=live
+        SRC=Path(str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot")); live=D/"live"; live.mkdir(); ALLE={x.name for x in SRC.iterdir() if x.is_file()}; (live/"bot.py").write_text("alt"); (live/".env").write_text("T"); w.ORDNER=live
         async def schein(): return (await post("/api/freigabe",{"passwort":"geheim-geheim"}))[1]["freigabe"]
         async def upd(z,f,h=H):
             async with s.post(U+"/api/update",data=z,headers={**h,"X-Freigabe":f}) as r: return r.status,await r.json()
         def packe(aend={},weg=(),pre="status-bot/"):
             o=io.BytesIO()
             with zipfile.ZipFile(o,"w") as z:
-                for f in w.UPDATE_DATEIEN-set(weg): z.writestr(pre+f,aend.get(f,(SRC/f).read_bytes()))
+                for f in ALLE-set(weg): z.writestr(pre+f,aend.get(f,(SRC/f).read_bytes()))
                 z.writestr("status-bot/.env","BOESE"); z.writestr("../../boese.py","x"); z.writestr("status-bot/web.json","{}")
             return o.getvalue()
         assert (await post("/api/freigabe",{"passwort":"falsch"}))[0]==403

@@ -2,8 +2,8 @@ import asyncio, os, sys, tempfile, json, time, subprocess
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
-sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
-import bot as b
+
+from fassade import b
 D=Path(tempfile.mkdtemp())
 # Skript aus dem Installer ziehen und mit Attrappen laufen lassen
 s=open(str(__import__("pathlib").Path(__file__).resolve().parent.parent)+"/status-bot/install-pi.sh").read(); sk=s.split("<<'EOF'\n",1)[1].split("\nEOF\n",1)[0].replace("/var/lib/overwatch",str(D/"lib"))

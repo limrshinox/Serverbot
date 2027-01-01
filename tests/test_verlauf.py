@@ -2,8 +2,8 @@ import asyncio,sys,tempfile,time,math,random
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, MagicMock
-sys.path.insert(0,str(__import__("pathlib").Path(__file__).resolve().parent.parent/"status-bot"))
-import bot as b
+
+from fassade import b
 class _N:
     def read_text(s,**k): raise OSError
     def write_text(s,*a,**k): pass
