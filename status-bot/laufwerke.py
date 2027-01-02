@@ -57,9 +57,16 @@ def einlesen() -> Stand:
     return Stand(liste, fehlt)
 
 
+_abfrage: asyncio.Task | None = None
+
+
 async def stand() -> Stand:
     """Ein hängendes Laufwerk darf den Bot nicht aufhalten."""
+    global _abfrage
+    # Hängt das Laufwerk, auf die laufende Abfrage warten, statt immer neue zu starten
+    if _abfrage is None or _abfrage.done():
+        _abfrage = asyncio.create_task(asyncio.to_thread(einlesen))
     try:
-        return await asyncio.wait_for(asyncio.to_thread(einlesen), 5)
+        return await asyncio.wait_for(asyncio.shield(_abfrage), 5)
     except (asyncio.TimeoutError, OSError):
         return Stand([], sicherung.zweiter_ordner() is not None)

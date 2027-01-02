@@ -5,7 +5,6 @@ import asyncio
 import base64
 import io
 import json
-import os
 import random
 import re
 import secrets
@@ -39,9 +38,7 @@ def sound_einstellungen() -> dict:
 
 def sound_einstellungen_schreiben(**werte) -> None:
     konfig.SOUNDORDNER.mkdir(exist_ok=True)
-    neu = konfig.SOUNDORDNER / "einstellungen.neu"
-    neu.write_text(json.dumps({**sound_einstellungen(), **werte}, ensure_ascii=False), encoding="utf-8")
-    os.replace(neu, konfig.SOUNDORDNER / "einstellungen.json")
+    konfig.schreiben(konfig.SOUNDORDNER / "einstellungen.json", {**sound_einstellungen(), **werte})
 
 
 async def soundbefehl_anlegen(eingabe: str) -> tuple[str, bool]:
@@ -94,9 +91,7 @@ def sounds_lesen(befehl: str | None = None) -> list[dict]:
 
 def sounds_schreiben(liste: list[dict]) -> None:
     konfig.SOUNDORDNER.mkdir(exist_ok=True)
-    neu = konfig.SOUNDORDNER / "liste.neu"
-    neu.write_text(json.dumps(liste, ensure_ascii=False), encoding="utf-8")
-    os.replace(neu, konfig.SOUNDORDNER / "liste.json")
+    konfig.schreiben(konfig.SOUNDORDNER / "liste.json", liste)
 
 
 async def ffmpeg(*optionen: str) -> bytes:

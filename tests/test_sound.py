@@ -12,9 +12,11 @@ def ton(f,*a): subprocess.run([get_ffmpeg_exe(),"-v","error","-f","lavfi","-i",*
 def I(perm=discord.Permissions.all(),u=1):
     i=MagicMock(); i.permissions=perm; i.user.id=u; i.channel_id=77
     i.response.send_message=AsyncMock(); i.response.defer=AsyncMock(); i.followup.send=AsyncMock(); i.delete_original_response=AsyncMock(); return i
-class _N:
-    def read_text(s,**k): raise OSError
-    def write_text(s,*a,**k): pass
+class _N:  # nie lesbar, Schreiben geht in eine Wegwerfdatei
+    name = "befehle.json"
+    def read_text(self, **k): raise OSError
+    def with_name(self, n): import tempfile, pathlib; return pathlib.Path(tempfile.mkdtemp()) / n
+    def __fspath__(self): import tempfile; return tempfile.mkdtemp() + "/x"
 b.BEFEHLSDATEI=_N()
 async def main():
     C={n:b.sound_befehl(n) for n in ("aidaa","uganda")}; b.aidaa=C["aidaa"]; ug=C["uganda"]

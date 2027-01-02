@@ -36,6 +36,8 @@ class Warnungen:
             return
         try:
             daten = json.loads(konfig.WARNDATEI.read_text(encoding="utf-8"))
+            if not isinstance(daten, dict):
+                raise ValueError
         except ValueError:
             print("warnungen.json ist beschädigt. Bitte /warnungen neu einstellen.")
             return
@@ -59,7 +61,7 @@ class Warnungen:
             "pi_sicherheit": self.pi_sicherheit,
             "version_gemeldet": self.version_gemeldet,
         }
-        konfig.WARNDATEI.write_text(json.dumps(daten, ensure_ascii=False), encoding="utf-8")
+        konfig.schreiben(konfig.WARNDATEI, daten)
 
     def melde(self, was: str, schlecht: bool, warnung: str, entwarnung: str, minuten: int = 3) -> None:
         """Warnt erst, wenn das Problem mehrere Minuten am Stück besteht."""

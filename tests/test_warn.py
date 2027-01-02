@@ -7,9 +7,11 @@ from unittest.mock import AsyncMock, MagicMock
 from fassade import b
 import discord
 G=2**30; now=int(time.time())
-class _N:
-    def read_text(s,**k): raise OSError
-    def write_text(s,*a,**k): pass
+class _N:  # nie lesbar, Schreiben geht in eine Wegwerfdatei
+    name = "befehle.json"
+    def read_text(self, **k): raise OSError
+    def with_name(self, n): import tempfile, pathlib; return pathlib.Path(tempfile.mkdtemp()) / n
+    def __fspath__(self): import tempfile; return tempfile.mkdtemp() + "/x"
 b.BEFEHLSDATEI=_N()
 async def main():
     b.bot.heim_id=1

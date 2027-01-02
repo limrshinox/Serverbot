@@ -13,13 +13,14 @@ import konfig
 
 def update_stand() -> dict | None:
     try:
-        return json.loads(konfig.UPDATEDATEI.read_text(encoding="utf-8"))
+        stand = json.loads(konfig.UPDATEDATEI.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    return stand if isinstance(stand, dict) else None
 
 
 def update_stand_schreiben(stand: dict) -> None:
-    konfig.UPDATEDATEI.write_text(json.dumps(stand), encoding="utf-8")
+    konfig.schreiben(konfig.UPDATEDATEI, stand)
 
 
 def update_zuruecknehmen() -> bool:

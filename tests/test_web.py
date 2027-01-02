@@ -5,9 +5,11 @@ from unittest.mock import AsyncMock
 from fassade import b
 import aiohttp, web as w
 G=2**30; D=Path(tempfile.mkdtemp()); serve="serve" in sys.argv
-class _N:
-    def read_text(s,**k): raise OSError
-    def write_text(s,*a,**k): pass
+class _N:  # nie lesbar, Schreiben geht in eine Wegwerfdatei
+    name = "befehle.json"
+    def read_text(self, **k): raise OSError
+    def with_name(self, n): import tempfile, pathlib; return pathlib.Path(tempfile.mkdtemp()) / n
+    def __fspath__(self): import tempfile; return tempfile.mkdtemp() + "/x"
 b.BEFEHLSDATEI=_N()
 async def main():
     w.PASSWORTDATEI=D/"web.json"; w.LINKDATEI=D/"links.json"; b.WARNDATEI=D/"w.json"; b.eigene_temperatur=lambda:51.3; b.VERLAUFDATEI=D/"v.db"; b.ORDNER=D
@@ -74,6 +76,8 @@ async def main():
         assert (await post("/api/aktion",{"aktion":"boese","pfad":"lxc/101"}))[0]==400 and (await post("/api/aktion",{"aktion":"stop","pfad":"lxc/1"}))[0]==404
         assert (await post("/api/aktion",{"aktion":"stop","pfad":"lxc/101"}))[0]==200; assert (await post("/api/aktion",{"aktion":"start","pfad":"lxc/101"}))[0]==409
         await rs(.3); c,d=await get("/api/uebersicht"); print(d["aufgaben"][0]["text"], posts); assert not d["gaeste"][1]["laeuft"] or True
+        n=len(posts); assert (await post("/api/aktion",{"aktion":"server-neustart"}))[0]==403 and len(posts)==n, "Server-Neustart ohne Passwort"
+        fr=(await post("/api/freigabe",{"passwort":"geheim-geheim"}))[1]["freigabe"]; assert (await post("/api/aktion",{"aktion":"server-neustart"},{**H,"X-Freigabe":fr}))[0]==200; await rs(.1); assert len(posts)==n+1
         await post("/api/aktion",{"aktion":"backup","pfad":"lxc/101"}); await rs(.3); print((await get("/api/uebersicht"))[1]["aufgaben"][0]["text"])
         await post("/api/aktion",{"aktion":"start","pfad":"lxc/101"}); await rs(.2)
         print((await get("/api/bericht"))[1])

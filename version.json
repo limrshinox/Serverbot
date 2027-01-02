@@ -1,7 +1,10 @@
 {
-  "version": "1.3",
+  "version": "1.4",
   "neu": [
-    "USB-Stick in /status, Live-Anzeige und Übersicht, mit Zeitpunkt der letzten Sicherung",
-    "Warnung in Discord, wenn der Stick fehlt oder voll ist"
+    "Großer Durchgang durch den Code: 18 Fehler behoben, der Bot läuft stabiler",
+    "Dienste mit eigenem Zertifikat, zum Beispiel Proxmox, gelten nicht mehr als ausgefallen",
+    "Ein Stromausfall beim Speichern macht keine Einstellungen mehr kaputt",
+    "Ein Neustart des ganzen Servers über die Seite braucht jetzt das Passwort",
+    "Umfragen gehen nur noch mit dem Recht dazu, und der Bot pingt nie @everyone"
   ]
 }

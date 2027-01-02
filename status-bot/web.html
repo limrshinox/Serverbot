@@ -515,8 +515,13 @@ async function schalte(aktion, pfad, text) {
   try { await api("aktion", {aktion, pfad}); } catch (f) { hinweis = "❌ " + f.message; }
   laden();
 }
-$("serverneustart").onclick = () => schalte("server-neustart", null,
-  ["Ganzen Server neu starten?", "Alle Container und VMs gehen für ein paar Minuten offline.", "Server neu starten"]);
+$("serverneustart").onclick = async () => {
+  const schein = await freigabeHolen("Ganzen Server neu starten?", "Alle Container und VMs gehen für ein paar Minuten offline.", "Server neu starten");
+  if (!schein) return;
+  hinweis = "";
+  try { await api("aktion", {aktion: "server-neustart"}, schein); } catch (f) { hinweis = "❌ " + f.message; }
+  laden();
+};
 function zeigeContainer(d) {
   const texte = [...(hinweis ? [hinweis] : []), ...d.aufgaben.map(a => a.text)];
   $("aufgaben").hidden = !texte.length;

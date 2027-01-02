@@ -89,9 +89,13 @@ def ablegen(ordner: Path, inhalt: bytes, art: str = "auto") -> Path:
     ziel = ordner / f"overwatch-{art}-{datetime.now():%Y-%m-%d-%H%M%S}.zip"
     neu = ziel.with_suffix(".neu")
     griff = os.open(neu, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(griff, "wb") as f:
-        f.write(inhalt)
-    os.replace(neu, ziel)
+    try:
+        with os.fdopen(griff, "wb") as f:
+            f.write(inhalt)
+        os.replace(neu, ziel)
+    except OSError:
+        neu.unlink(missing_ok=True)  # ein voller Stick soll nicht noch voller werden
+        raise
     for alt in sorted(ordner.glob(f"overwatch-{art}-*.zip"))[:-BEHALTEN]:
         alt.unlink()
     return ziel
@@ -139,7 +143,9 @@ def lesen(inhalt: bytes) -> dict[str, bytes]:
             raise ValueError
         for name, daten in dateien.items():
             if name.endswith(".json"):
-                json.loads(daten)
+                art = list if name in ("links.json", "sounds/liste.json") else dict
+                if not isinstance(json.loads(daten), art):
+                    raise ValueError
     except (KeyError, TypeError, ValueError):
         raise ValueError("Das ist keine Sicherung von Overwatch.") from None
     if any(n.endswith(".ogg") and not d.startswith(b"OggS") for n, d in dateien.items()):
@@ -165,13 +171,27 @@ def db_pruefen(inhalt: bytes) -> None:
         raise ValueError("Der Verlauf in der Sicherung ist beschädigt.")
 
 
+def db_einspielen(inhalt: bytes) -> None:
+    """Überträgt den Inhalt mit SQLite. Die Datei auszutauschen stört den laufenden Bot."""
+    with tempfile.TemporaryDirectory() as t:
+        quelle = Path(t) / "neu.db"
+        quelle.write_bytes(inhalt)
+        with closing(sqlite3.connect(quelle)) as von, closing(sqlite3.connect(ORDNER / "verlauf.db")) as nach:
+            von.backup(nach)
+
+
 def einspielen(dateien: dict[str, bytes], env_aendern, sauber) -> None:
     """Ersetzt die Daten. Der jetzige Stand wird vorher selbst gesichert."""
     werte = {}
     for name, wert in json.loads(dateien.get("einstellungen.json", b"{}")).items():
         if name in ENV_ERLAUBT:
             werte[name] = sauber(wert, name, 4000)
-    ablegen(eigener_ordner(), erstellen(), "vorher")
+    try:
+        jetzt = erstellen()
+    except sqlite3.Error:  # gerade dann braucht man die Wiederherstellung
+        os.replace(ORDNER / "verlauf.db", ORDNER / "verlauf-kaputt.db")
+        jetzt = erstellen()
+    ablegen(eigener_ordner(), jetzt, "vorher")
     if werte:
         env_aendern(ORDNER / ".env", werte)
     if any(n.startswith("sounds/") for n in dateien):
@@ -179,6 +199,9 @@ def einspielen(dateien: dict[str, bytes], env_aendern, sauber) -> None:
         (ORDNER / "sounds").mkdir()
     for name, inhalt in dateien.items():
         if name == "einstellungen.json":
+            continue
+        if name == "verlauf.db":
+            db_einspielen(inhalt)
             continue
         ziel = ORDNER / name
         neu = ziel.with_name(ziel.name + ".neu")

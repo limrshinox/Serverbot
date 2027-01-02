@@ -85,6 +85,8 @@ def privat_schreiben(datei: Path, text: str) -> None:
     griff = os.open(neu, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(griff, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(neu, datei)
 
 
@@ -359,6 +361,8 @@ class Web:
                 return fehler("Darin läuft der Bot selbst. Das geht nur in Proxmox.", 409)
         elif aktion != "server-neustart":
             return fehler("Unbekannte Aktion.", 400)
+        elif not self.freigegeben(request):
+            return fehler("Bitte das Passwort noch einmal eingeben.", 403)
         name = gast.name if gast else konfig.SERVER_NAME
         if any(a["name"] == name and a["laeuft"] for a in self.aufgaben):
             return fehler(f"Für {name} läuft gerade schon etwas.", 409)
@@ -825,7 +829,7 @@ class Web:
             {
                 "letzte": sicherung.letzte_automatische(),
                 "ordner": str(zweiter or ""),
-                "ordner_da": bool(zweiter and zweiter.is_dir()),
+                "ordner_da": bool(zweiter) and not (await laufwerke.stand()).fehlt,
             }
         )
 
@@ -1112,8 +1116,8 @@ async def starten(port: int) -> web.AppRunner | None:
     await runner.setup()
     try:
         await web.TCPSite(runner, "0.0.0.0", port).start()
-    except OSError as f:
-        print(f"Weboberfläche startet nicht, Port {port} ist vermutlich belegt: {f}")
+    except (OSError, OverflowError) as f:
+        datenbank.hinweis(f"Weboberfläche startet nicht, Port {port} ist belegt oder ungültig: {f}")
         await runner.cleanup()
         return None
     print(f"Weboberfläche läuft auf Port {port}.")

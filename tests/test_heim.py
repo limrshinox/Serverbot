@@ -5,9 +5,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 from fassade import b
 import discord
-class _N:
-    def read_text(s,**k): raise OSError
-    def write_text(s,*a,**k): pass
+class _N:  # nie lesbar, Schreiben geht in eine Wegwerfdatei
+    name = "befehle.json"
+    def read_text(self, **k): raise OSError
+    def with_name(self, n): import tempfile, pathlib; return pathlib.Path(tempfile.mkdtemp()) / n
+    def __fspath__(self): import tempfile; return tempfile.mkdtemp() + "/x"
 b.BEFEHLSDATEI=_N()
 async def main():
     D=Path(tempfile.mkdtemp()); b.VERLAUFDATEI=D/"v"; b.HEIMDATEI=D/"h"; b.MERKDATEI=D/"l"; b.WARNDATEI=D/"w"; b.SERVERDATEI=D/"srv"; b.PVE_URL="https://x"

@@ -1,6 +1,8 @@
 """Einstellungen aus der .env und alle Dateipfade."""
 
+import json
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -25,6 +27,28 @@ def einstellung(name: str, standard: str = "") -> str:
     return os.getenv(name, standard).strip()
 
 
+def schreiben(datei: Path, daten) -> None:
+    """Speichert als JSON. Fällt dabei der Strom aus, bleibt die alte Datei ganz."""
+    neu = datei.with_name(datei.name + ".neu")
+    neu.write_text(json.dumps(daten, ensure_ascii=False), encoding="utf-8")
+    with neu.open("rb+") as f:
+        os.fsync(f.fileno())
+    os.replace(neu, datei)
+
+
+def proxmox_problem(url: str, name: str, token: str, fingerabdruck: str) -> str | None:
+    """Was an den Proxmox-Zeilen der .env nicht stimmt. None = in Ordnung oder nicht benutzt."""
+    if not url:
+        return None
+    if not (name and token and fingerabdruck):
+        return "Für Proxmox müssen alle vier PROXMOX-Zeilen in der .env ausgefüllt sein."
+    if not url.startswith("https://"):
+        return "PROXMOX_URL muss mit https:// beginnen, sonst ginge der Schlüssel lesbar durchs Netz."
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", fingerabdruck.replace(":", "")):
+        return "PROXMOX_FINGERPRINT ist unvollständig."
+    return None
+
+
 def zahl(name: str, standard: int) -> int:
     try:
         return int(einstellung(name) or standard)
@@ -39,6 +63,9 @@ PVE_URL = einstellung("PROXMOX_URL").rstrip("/")
 PVE_NODE = einstellung("PROXMOX_NODE")
 PVE_TOKEN = einstellung("PROXMOX_TOKEN")
 PVE_FINGERPRINT = einstellung("PROXMOX_FINGERPRINT")
+PVE_PROBLEM = proxmox_problem(PVE_URL, PVE_NODE, PVE_TOKEN, PVE_FINGERPRINT)
+if PVE_PROBLEM:
+    PVE_URL = ""  # Bot und Weboberfläche sollen trotzdem starten, bot.py meldet das Problem
 
 WARN_PLATTE = zahl("WARN_PLATTE", 90)  # Prozent
 WARN_RAM = zahl("WARN_RAM", 90)  # Prozent

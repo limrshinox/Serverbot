@@ -17,9 +17,11 @@ print(lauf("installieren")); assert lauf("pruefen")[1]["ok"]
 c,e,p=lauf("installieren",KAPUTT=" upgrade"); assert c==100 and not e["ok"] and "kaputt" in p
 c,e,p=lauf("installieren",KAPUTT=" update"); assert not e["ok"] and " upgrade" not in p
 assert subprocess.run(["bash",str(D/"ow"),"boese"]).returncode==2
-class _N:
-    def read_text(s,**k): raise OSError
-    def write_text(s,*a,**k): pass
+class _N:  # nie lesbar, Schreiben geht in eine Wegwerfdatei
+    name = "befehle.json"
+    def read_text(self, **k): raise OSError
+    def with_name(self, n): import tempfile, pathlib; return pathlib.Path(tempfile.mkdtemp()) / n
+    def __fspath__(self): import tempfile; return tempfile.mkdtemp() + "/x"
 b.BEFEHLSDATEI=_N()
 async def main():
     b.bot.heim_id=1

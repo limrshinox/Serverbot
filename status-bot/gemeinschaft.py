@@ -237,6 +237,8 @@ async def umfrage(
     stunden: app_commands.Range[int, 1, 168] = 24,
     mehrere: bool = False,
 ) -> None:
+    if not await meldungen.hat_recht(interaction, "send_polls", "Umfragen erstellen"):
+        return
     poll = discord.Poll(question=frage, duration=timedelta(hours=stunden), multiple=mehrere)
     for antwort in (antwort1, antwort2, antwort3, antwort4, antwort5):
         if antwort:

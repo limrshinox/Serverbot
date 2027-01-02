@@ -90,7 +90,8 @@ async def hole_status(session: aiohttp.ClientSession) -> Status:
 
 async def dienst_laeuft(session: aiohttp.ClientSession, adresse: str) -> bool:
     try:
-        async with session.get(adresse) as antwort:
+        # Es geht nur um "antwortet oder nicht". Im Heimnetz sind Zertifikate meist selbst erstellt.
+        async with session.get(adresse, ssl=False) as antwort:
             return antwort.status < 500
     except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
         return False

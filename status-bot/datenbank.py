@@ -69,7 +69,7 @@ def protokoll(art: str, text: str) -> None:
 
 def hinweis(text: str, spur: str = "") -> None:
     """Gibt einen Fehler aus und merkt ihn sich für die Weboberfläche."""
-    for geheim in (konfig.TOKEN, konfig.PVE_TOKEN):
+    for geheim in (konfig.TOKEN, konfig.PVE_TOKEN, konfig.WAECHTER_URL):
         if geheim:
             text, spur = text.replace(geheim, "***"), spur.replace(geheim, "***")
     print(text if not spur else f"{text}\n{spur}")

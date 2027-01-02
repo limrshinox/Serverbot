@@ -27,9 +27,11 @@ def I(u=None,perm=P.all()):
     i=MagicMock(); i.user=u or M(2,mod); i.permissions=perm; i.guild=G; i.guild_id=22; i.channel.send=AsyncMock()
     i.response.send_message=AsyncMock(); i.response.edit_message=AsyncMock(); i.response.defer=AsyncMock(); i.followup.send=AsyncMock(); return i
 T=lambda i:i.response.send_message.call_args.args[0]
-class _N:
-    def read_text(s,**k): raise OSError
-    def write_text(s,*a,**k): pass
+class _N:  # nie lesbar, Schreiben geht in eine Wegwerfdatei
+    name = "befehle.json"
+    def read_text(self, **k): raise OSError
+    def with_name(self, n): import tempfile, pathlib; return pathlib.Path(tempfile.mkdtemp()) / n
+    def __fspath__(self): import tempfile; return tempfile.mkdtemp() + "/x"
 b.BEFEHLSDATEI=_N()
 async def main():
     D=Path(tempfile.mkdtemp()); b.VERLAUFDATEI=D/"v"; b.SERVERDATEI=D/"server.json"; B=b.bot

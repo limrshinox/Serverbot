@@ -3,7 +3,6 @@
 import asyncio
 import hashlib
 import json
-import os
 import sqlite3
 import sys
 import time
@@ -62,7 +61,10 @@ class Befehlsbaum(app_commands.CommandTree):
 
 class StatusBot(discord.Client):
     def __init__(self) -> None:
-        super().__init__(intents=discord.Intents(guilds=True))
+        super().__init__(
+            intents=discord.Intents(guilds=True),
+            allowed_mentions=discord.AllowedMentions(everyone=False),
+        )
         self.tree = Befehlsbaum(self)
         self.heim_id: int | None = None
         self.heim_befehle: list = []
@@ -84,8 +86,8 @@ class StatusBot(discord.Client):
         self.http_session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8))
         if konfig.MERKDATEI.exists():
             try:
-                self.live = json.loads(konfig.MERKDATEI.read_text(encoding="utf-8"))
-            except ValueError:
+                self.live = dict(json.loads(konfig.MERKDATEI.read_text(encoding="utf-8")))
+            except (ValueError, TypeError):
                 print("live.json ist beschädigt und wird neu angelegt.")
         app = await self.application_info()
         self.besitzer_id = app.team.owner_id if app.team else app.owner.id
@@ -97,10 +99,10 @@ class StatusBot(discord.Client):
         self._connection._intents.members = self.sieht_beitritte
         self.add_dynamic_items(gemeinschaft.RollenKnopf)
         try:
-            self.server = json.loads(konfig.SERVERDATEI.read_text(encoding="utf-8"))
+            self.server = dict(json.loads(konfig.SERVERDATEI.read_text(encoding="utf-8")))
         except FileNotFoundError:
             pass
-        except ValueError:
+        except (ValueError, TypeError):
             print("server.json ist beschädigt. Begrüßung und Auto-Rolle bitte neu einstellen.")
         if konfig.PVE_URL:  # ohne Proxmox gibt es nichts neu zu starten
             for befehl in homelab.proxmox_befehle():
@@ -140,12 +142,16 @@ class StatusBot(discord.Client):
         await super().close()
 
     def speichern(self) -> None:
-        konfig.MERKDATEI.write_text(json.dumps(self.live), encoding="utf-8")
+        konfig.schreiben(konfig.MERKDATEI, self.live)
 
     async def on_ready(self) -> None:
         if not self.gemeldet:  # on_ready kommt nach jeder neuen Verbindung
             self.gemeldet = True
             datenbank.protokoll("system", "Bot gestartet")
+            # vor dem Anmelden der Befehle, denn dabei kann Discord lange bremsen
+            aufgabe = asyncio.create_task(versionen.update_bestaetigen())
+            self.hintergrund.add(aufgabe)
+            aufgabe.add_done_callback(self.hintergrund.discard)
             if self.heim_id is None:
                 vorschlag = self.heim_vermuten()
                 if vorschlag:
@@ -156,9 +162,6 @@ class StatusBot(discord.Client):
                 await self.befehle_anmelden()
             except discord.HTTPException:
                 pass  # steht schon in der Fehlerliste
-            aufgabe = asyncio.create_task(versionen.update_bestaetigen())
-            self.hintergrund.add(aufgabe)
-            aufgabe.add_done_callback(self.hintergrund.discard)
         print(f"Bot ist online als {self.user}.")
         if not self.guilds:
             print(f"\nDer Bot ist noch auf keinem Discord-Server. Einladen:\n{self.einladung()}\n")
@@ -203,9 +206,7 @@ class StatusBot(discord.Client):
                 eintrag.pop(name, None)
             else:
                 eintrag[name] = wert
-        neu = konfig.SERVERDATEI.with_name("server.json.neu")
-        neu.write_text(json.dumps(self.server, ensure_ascii=False), encoding="utf-8")
-        os.replace(neu, konfig.SERVERDATEI)
+        konfig.schreiben(konfig.SERVERDATEI, self.server)
 
     async def on_member_join(self, mitglied: discord.Member) -> None:
         if mitglied.bot or "begruessung" in self.ausgeschaltet(mitglied.guild.id):
@@ -243,7 +244,7 @@ class StatusBot(discord.Client):
 
     def heim_merken(self, server_id: int) -> None:
         self.heim_id = server_id
-        konfig.HEIMDATEI.write_text(json.dumps({"id": server_id}), encoding="utf-8")
+        konfig.schreiben(konfig.HEIMDATEI, {"id": server_id})
 
     def ist_daheim(self, kanal_id: int) -> bool:
         """Ob Homelab-Daten in diesen Kanal dürfen."""
@@ -299,10 +300,16 @@ class StatusBot(discord.Client):
 
     async def heim_setzen(self, server_id: int) -> None:
         self.heim_merken(server_id)
+
+        def bleibt(kanal_id: int) -> bool:
+            # Unbekannte Kanäle können Threads des bisherigen Servers sein, also auch weg damit
+            kanal = self.get_channel(kanal_id)
+            return kanal is not None and kanal.guild.id == server_id
+
         # Anzeigen und Warnungen vom bisherigen Server dort nicht weiterführen
-        self.live = {k: n for k, n in self.live.items() if self.ist_daheim(int(k))}
+        self.live = {k: n for k, n in self.live.items() if bleibt(int(k))}
         self.speichern()
-        if self.warn.kanal and not self.ist_daheim(self.warn.kanal):
+        if self.warn.kanal and not bleibt(self.warn.kanal):
             homelab.warnungen_ausschalten("Heimserver gewechselt")
         await self.befehle_anmelden()
 
@@ -310,7 +317,11 @@ class StatusBot(discord.Client):
     async def aktualisieren(self) -> None:
         if not self.live:
             return
-        anzeige = await darstellung.baue_anzeige(self.http_session)
+        try:
+            anzeige = await darstellung.baue_anzeige(self.http_session)
+        except Exception as fehler:  # sonst bliebe die Anzeige bis zum nächsten Neustart stehen
+            datenbank.hinweis(f"Live-Anzeige: {type(fehler).__name__}: {fehler}")
+            return
         for kanal_id, nachricht_id in list(self.live.items()):
             if not self.ist_daheim(int(kanal_id)):
                 continue
@@ -383,7 +394,7 @@ class StatusBot(discord.Client):
                 return
             if not self.warn.kanal or not self.ist_daheim(self.warn.kanal):
                 return
-            zeilen = "".join(f"\n- {n}" for n in neu["neu"])
+            zeilen = "".join(f"\n- {n}" for n in neu["neu"])[:1700]
             await self.get_partial_messageable(self.warn.kanal).send(
                 f"🆕 Version {neu['version']} von mir ist da.{zeilen}\n"
                 "Installieren kannst du sie in der Weboberfläche unter Einstellungen.",
@@ -487,7 +498,7 @@ async def anmelden(ort: discord.Object | None = None, erzwingen: bool = False) -
         return False
     await bot.tree.sync(guild=ort)
     bekannt[wo] = stand
-    konfig.BEFEHLSDATEI.write_text(json.dumps(bekannt), encoding="utf-8")
+    konfig.schreiben(konfig.BEFEHLSDATEI, bekannt)
     return True
 
 
