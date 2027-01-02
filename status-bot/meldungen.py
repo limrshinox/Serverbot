@@ -34,9 +34,22 @@ async def nur_ich_sehe(interaction: discord.Interaction, text: str, **mehr) -> N
     await interaction.response.send_message(text, ephemeral=True, **mehr)
 
 
-async def hat_recht(interaction: discord.Interaction, recht: str, name: str) -> bool:
-    """Prüft das Recht noch einmal selbst, falls es in den Servereinstellungen verstellt ist."""
-    if getattr(interaction.permissions, recht):
+def darf_schreiben(interaction: discord.Interaction) -> bool:
+    """Ob die Person hier selbst schreiben darf. In Threads gilt dafür ein eigenes Recht."""
+    if isinstance(interaction.channel, discord.Thread):
+        return interaction.permissions.send_messages_in_threads
+    return interaction.permissions.send_messages
+
+
+async def hat_recht(
+    interaction: discord.Interaction, recht: str, name: str, serverweit: bool = False
+) -> bool:
+    """Prüft das Recht noch einmal selbst, falls es in den Servereinstellungen verstellt ist.
+
+    serverweit: Ein Recht, das nur in diesem Kanal gilt, reicht nicht.
+    """
+    rechte = interaction.user.guild_permissions if serverweit else interaction.permissions
+    if getattr(rechte, recht):
         return True
     await nur_ich_sehe(interaction, f"Dafür brauchst du das Recht „{name}“.")
     return False

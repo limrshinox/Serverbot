@@ -119,7 +119,7 @@ async def willkommen_aus(interaction: discord.Interaction) -> None:
 @app_commands.guild_only()
 @app_commands.default_permissions(manage_roles=True)
 async def autorolle(interaction: discord.Interaction, rolle: discord.Role | None = None) -> None:
-    if not await meldungen.hat_recht(interaction, "manage_roles", "Rollen verwalten"):
+    if not await meldungen.hat_recht(interaction, "manage_roles", "Rollen verwalten", serverweit=True):
         return
     if rolle is None:
         kern.bot.server_setzen(interaction.guild_id, autorolle=None)
@@ -200,7 +200,7 @@ async def rollenauswahl(
     rolle4: discord.Role | None = None,
     rolle5: discord.Role | None = None,
 ) -> None:
-    if not await meldungen.hat_recht(interaction, "manage_roles", "Rollen verwalten"):
+    if not await meldungen.hat_recht(interaction, "manage_roles", "Rollen verwalten", serverweit=True):
         return
     rollen = list(dict.fromkeys(x for x in (rolle1, rolle2, rolle3, rolle4, rolle5) if x))
     for rolle in rollen:
@@ -238,6 +238,9 @@ async def umfrage(
     mehrere: bool = False,
 ) -> None:
     if not await meldungen.hat_recht(interaction, "send_polls", "Umfragen erstellen"):
+        return
+    if not meldungen.darf_schreiben(interaction):
+        await meldungen.nur_ich_sehe(interaction, "Du darfst in diesem Kanal nicht schreiben.")
         return
     poll = discord.Poll(question=frage, duration=timedelta(hours=stunden), multiple=mehrere)
     for antwort in (antwort1, antwort2, antwort3, antwort4, antwort5):

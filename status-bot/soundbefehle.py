@@ -235,7 +235,7 @@ async def sound_schicken(interaction: discord.Interaction, befehl: str, sound: s
     else:
         gewaehlt = random.choice(liste)
     # Die Nachricht kommt vom Bot, deshalb müssen die Rechte der Person selbst geprüft werden
-    if not (interaction.permissions.send_messages and interaction.permissions.send_voice_messages):
+    if not (meldungen.darf_schreiben(interaction) and interaction.permissions.send_voice_messages):
         await meldungen.nur_ich_sehe(
             interaction, "Du darfst in diesem Kanal keine Sprachnachrichten schicken."
         )

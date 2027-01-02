@@ -69,10 +69,11 @@ async def baue_anzeige(session: aiohttp.ClientSession) -> discord.Embed:
     try:
         s = await pve.hole_status(session)
     except Exception as fehler:  # der Bot soll bei jedem Abfragefehler weiterlaufen
-        datenbank.hinweis(f"Serverabfrage fehlgeschlagen: {type(fehler).__name__}: {fehler}")
+        if not konfig.PVE_PROBLEM:  # steht seit dem Start in der Fehlerliste
+            datenbank.hinweis(f"Serverabfrage fehlgeschlagen: {type(fehler).__name__}: {fehler}")
         anzeige = discord.Embed(
             title=f"🔴 {konfig.SERVER_NAME}",
-            description="Der Server antwortet nicht.",
+            description=konfig.PVE_PROBLEM or "Der Server antwortet nicht.",
             color=discord.Color.red(),
         )
     else:

@@ -31,7 +31,7 @@ def ist_usb(geraet: str) -> bool:
 
 def einlesen() -> Stand:
     ziel = sicherung.zweiter_ordner()
-    fehlt = ziel is not None and not ziel.is_dir()
+    fehlt = ziel is not None and not sicherung.ordner_da(ziel)
     if os.name != "posix":
         return Stand([], fehlt)
     teile = psutil.disk_partitions(all=False)

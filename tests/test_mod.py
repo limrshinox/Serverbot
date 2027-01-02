@@ -24,7 +24,7 @@ G.me=M(99,rb); G.me.guild_permissions=P(manage_roles=True,kick_members=True,ban_
 G.get_role=lambda i:{r.id:r for r in(rl,rh,rm,rx)}.get(i); G.kick=AsyncMock(); G.ban=AsyncMock(); G.unban=AsyncMock()
 kan=MagicMock(); kan.id=5; kan.mention="<#5>"; kan.send=AsyncMock(); kan.permissions_for=lambda m:P(view_channel=True,send_messages=True,embed_links=True); G.get_channel=lambda i: kan if i==5 else None
 def I(u=None,perm=P.all()):
-    i=MagicMock(); i.user=u or M(2,mod); i.permissions=perm; i.guild=G; i.guild_id=22; i.channel.send=AsyncMock()
+    i=MagicMock(); i.user=u or M(2,mod); i.permissions=perm; i.user.guild_permissions=perm; i.guild=G; i.guild_id=22; i.channel.send=AsyncMock()
     i.response.send_message=AsyncMock(); i.response.edit_message=AsyncMock(); i.response.defer=AsyncMock(); i.followup.send=AsyncMock(); return i
 T=lambda i:i.response.send_message.call_args.args[0]
 class _N:  # nie lesbar, Schreiben geht in eine Wegwerfdatei

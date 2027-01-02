@@ -18,7 +18,7 @@ import datenbank
 import konfig
 import ruecknahme
 
-VERSION = "1.4"  # muss hier stehen, die Update-Funktion liest sie aus dieser Datei
+VERSION = "1.5"  # muss hier stehen, die Update-Funktion liest sie aus dieser Datei
 konfig.VERSION = VERSION
 
 
@@ -42,7 +42,7 @@ def main() -> None:
             raise
         # Discord sperrt den Anschluss kurz aus. Sofort neu zu starten würde das verlängern.
         ruecknahme.kein_netz()
-        print("Discord bremst gerade. Nächster Versuch in fünf Minuten.")
+        datenbank.hinweis("Discord bremst gerade. Nächster Versuch in fünf Minuten.")
         time.sleep(300)
         sys.exit(1)
     except discord.LoginFailure:

@@ -1,10 +1,10 @@
 {
-  "version": "1.4",
+  "version": "1.5",
   "neu": [
-    "Großer Durchgang durch den Code: 18 Fehler behoben, der Bot läuft stabiler",
-    "Dienste mit eigenem Zertifikat, zum Beispiel Proxmox, gelten nicht mehr als ausgefallen",
-    "Ein Stromausfall beim Speichern macht keine Einstellungen mehr kaputt",
-    "Ein Neustart des ganzen Servers über die Seite braucht jetzt das Passwort",
-    "Umfragen gehen nur noch mit dem Recht dazu, und der Bot pingt nie @everyone"
+    "Fehlt der Proxmox-Schlüssel, zeigt der Bot das an, statt den Server als gesund zu melden",
+    "Warnungen kommen auch dann an, wenn der Morgenbericht scheitert",
+    "Der Bot merkt, wenn der USB-Stick fehlt, auch wenn sein Ordner noch da ist",
+    "Die Sicherung läuft jede Nacht um 3 Uhr, auch wenn der Verlauf beschädigt ist",
+    "Umfragen und Rollen: Rechte werden strenger geprüft"
   ]
 }

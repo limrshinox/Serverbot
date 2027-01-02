@@ -91,7 +91,7 @@ Im Browser `http://IP-DES-PI:8080` öffnen. Sie zeigt Übersicht, Verlauf, Conta
 - **Fehler:** Unter "Protokoll" steht eine Liste technischer Fehler mit Details.
 - **Sicherung:** Jede Nacht nach 3 Uhr legt der Bot eine Sicherung im Ordner `sicherungen` ab und behält die letzten sieben. Auf Wunsch kommt eine Kopie in einen zweiten Ordner, zum Beispiel auf einen USB-Stick. Discord-Token, Proxmox-Token, Wächter-Adresse und das Passwort der Weboberfläche sind nicht dabei.
 - **USB-Stick:** `/status`, die Live-Anzeige und die Übersicht zeigen angeschlossene Sticks mit belegtem Platz und der letzten Sicherung. Fehlt der Stick, warnt der Bot im Warnkanal.
-- **Neue SD-Karte:** Bot wie oben installieren, Token eintragen, dann unter "Einstellungen > Sicherung" die Sicherung wiederherstellen.
+- **Neue SD-Karte:** Bot wie oben installieren, Discord-Token und, falls Proxmox eingerichtet war, auch `PROXMOX_TOKEN` eintragen (beide stehen absichtlich nicht in der Sicherung), dann unter "Einstellungen > Sicherung" die Sicherung wiederherstellen.
 - **Raspberry Pi aktualisieren:** Der Pi sucht jeden Morgen selbst nach Updates. Installiert wird erst per Knopf unter "Einstellungen". Ist der Warnkanal eingestellt, meldet der Bot Sicherheitsupdates sofort und alle anderen höchstens einmal pro Woche.
 - Ein Wechsel auf eine neue Hauptversion von Raspberry Pi OS geht darüber nicht. Dafür die SD-Karte neu schreiben.
 - Neustart und Update fragen das Passwort noch einmal ab.

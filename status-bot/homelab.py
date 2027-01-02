@@ -89,6 +89,8 @@ async def warnungen_einschalten(kanal, wer: str) -> None:
         text += ", Ausfall von " + ", ".join(name for name, _ in konfig.DIENSTE)
     if konfig.PVE_URL:
         text += f". Um {konfig.BERICHT_STUNDE} Uhr kommt der Bericht zu Backups, Festplatten und Updates"
+        if not kanal.permissions_for(kanal.guild.me).embed_links:
+            text += ". ⚠️ Dafür fehlt mir hier noch das Recht „Links einbetten“"
     await kanal.send((text + ".")[:1900])
     if not kern.bot.warn.kanal:
         kern.bot.warn.letzter_bericht = time.time()  # erster Bericht erst am nächsten Morgen

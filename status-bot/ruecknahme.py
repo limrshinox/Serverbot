@@ -4,6 +4,7 @@ Braucht absichtlich fast nichts vom restlichen Bot, damit es auch dann noch läu
 """
 
 import json
+import os
 import shutil
 from pathlib import Path
 
@@ -20,7 +21,10 @@ def update_stand() -> dict | None:
 
 
 def update_stand_schreiben(stand: dict) -> None:
-    konfig.schreiben(konfig.UPDATEDATEI, stand)
+    # absichtlich nicht konfig.schreiben: mitten in einer Rücknahme kann konfig.py die alte sein
+    neu = konfig.UPDATEDATEI.with_name("update.json.neu")
+    neu.write_text(json.dumps(stand), encoding="utf-8")
+    os.replace(neu, konfig.UPDATEDATEI)
 
 
 def update_zuruecknehmen() -> bool:
@@ -35,7 +39,9 @@ def update_zuruecknehmen() -> bool:
     for name in stand.get("dateien", []):
         alt = konfig.ORDNER / "vorher" / Path(name).name
         if alt.exists():
-            shutil.copy2(alt, konfig.ORDNER / alt.name)
+            neu = konfig.ORDNER / f"{alt.name}.neu"
+            shutil.copy2(alt, neu)
+            os.replace(neu, konfig.ORDNER / alt.name)
     konfig.UPDATEDATEI.unlink(missing_ok=True)
     datenbank.hinweis(
         f"Version {konfig.VERSION} ist mehrmals abgestürzt. Die vorherige Version läuft wieder."

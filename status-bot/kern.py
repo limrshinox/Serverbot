@@ -76,6 +76,7 @@ class StatusBot(discord.Client):
         self.warn = ueberwachung.Warnungen()
         self.besitzer_id: int | None = None  # nur diese Person darf neu starten
         self.gemeldet = False
+        self.bericht_ab = 0.0  # nach einem Fehler erst später wieder versuchen
         self.hintergrund: set[asyncio.Task] = set()
         self.neue_version: dict | None = None
         self.pi_stand = raspberry.pi_ergebnis().get("zeit")
@@ -88,7 +89,7 @@ class StatusBot(discord.Client):
             try:
                 self.live = dict(json.loads(konfig.MERKDATEI.read_text(encoding="utf-8")))
             except (ValueError, TypeError):
-                print("live.json ist beschädigt und wird neu angelegt.")
+                datenbank.hinweis("live.json ist beschädigt und wird neu angelegt.")
         app = await self.application_info()
         self.besitzer_id = app.team.owner_id if app.team else app.owner.id
         # Beitritte meldet Discord nur, wenn "Server Members Intent" im Developer Portal an
@@ -103,7 +104,7 @@ class StatusBot(discord.Client):
         except FileNotFoundError:
             pass
         except (ValueError, TypeError):
-            print("server.json ist beschädigt. Begrüßung und Auto-Rolle bitte neu einstellen.")
+            datenbank.hinweis("server.json ist beschädigt. Begrüßung und Auto-Rolle bitte neu einstellen.")
         if konfig.PVE_URL:  # ohne Proxmox gibt es nichts neu zu starten
             for befehl in homelab.proxmox_befehle():
                 self.tree.add_command(befehl)
@@ -410,8 +411,19 @@ class StatusBot(discord.Client):
     @tasks.loop(minutes=20)
     async def nachts_sichern(self) -> None:
         try:
-            if datetime.now().hour >= 3 and sicherung.letzte_automatische() < time.time() - 20 * 3600:
+            if not sicherung.faellig(datetime.now()):
+                return
+            problem = ""
+            try:
                 await asyncio.to_thread(sicherung.automatisch)
+            except sicherung.StickFehlt as fehler:
+                datenbank.hinweis(f"Nächtliche Sicherung: {fehler}")
+            except Exception as fehler:
+                problem = f"Bei der nächtlichen Sicherung gab es ein Problem. {fehler}"
+                datenbank.hinweis(f"Nächtliche Sicherung: {type(fehler).__name__}: {fehler}")
+            self.warn.melde(
+                "sicherung", bool(problem), problem, "Die nächtliche Sicherung klappt wieder.", minuten=1
+            )
         except Exception as fehler:
             datenbank.hinweis(f"Nächtliche Sicherung: {type(fehler).__name__}: {fehler}")
 
@@ -435,9 +447,15 @@ class StatusBot(discord.Client):
             if not self.warn.kanal or not self.ist_daheim(self.warn.kanal):
                 self.warn.offen.clear()
                 return
-            if konfig.PVE_URL and self.warn.bericht_faellig(datetime.now()):
-                await self.morgenbericht()
             await self.warnungen_senden()
+            if (
+                konfig.PVE_URL
+                and self.warn.bericht_faellig(datetime.now())
+                and time.monotonic() >= self.bericht_ab
+            ):
+                self.bericht_ab = time.monotonic() + 1800
+                await self.morgenbericht()
+                self.bericht_ab = 0.0
         except Exception as fehler:  # die Überwachung darf nie ganz stehen bleiben
             datenbank.hinweis(f"Überwachung: {type(fehler).__name__}: {fehler}")
 

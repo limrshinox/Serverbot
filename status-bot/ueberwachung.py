@@ -39,7 +39,7 @@ class Warnungen:
             if not isinstance(daten, dict):
                 raise ValueError
         except ValueError:
-            print("warnungen.json ist beschädigt. Bitte /warnungen neu einstellen.")
+            datenbank.hinweis("warnungen.json ist beschädigt. Bitte /warnungen neu einstellen.")
             return
         self.kanal = daten.get("kanal")
         self.aktiv = set(daten.get("aktiv", []))
@@ -125,6 +125,14 @@ async def pruefe_werte(session: aiohttp.ClientSession, warn: Warnungen) -> None:
     for (name, _), laeuft in zip(konfig.DIENSTE, ergebnisse):
         warn.melde(f"dienst:{name}", not laeuft, f"**{name}** antwortet nicht.", f"**{name}** läuft wieder.")
 
+    warn.melde(
+        "proxmox",
+        bool(konfig.PVE_PROBLEM),
+        f"**{konfig.SERVER_NAME}** wird nicht überwacht. {konfig.PVE_PROBLEM}",
+        f"**{konfig.SERVER_NAME}** wird wieder überwacht.",
+    )
+    if konfig.PVE_PROBLEM:
+        return
     try:
         s = await pve.hole_status(session)
         speicher = await pve.proxmox(session, "GET", "storage") if konfig.PVE_URL else []

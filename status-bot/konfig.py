@@ -27,8 +27,13 @@ def einstellung(name: str, standard: str = "") -> str:
     return os.getenv(name, standard).strip()
 
 
+gesperrt = False  # wahr zwischen Wiederherstellen und Neustart, sonst käme der alte Stand zurück
+
+
 def schreiben(datei: Path, daten) -> None:
     """Speichert als JSON. Fällt dabei der Strom aus, bleibt die alte Datei ganz."""
+    if gesperrt:
+        return
     neu = datei.with_name(datei.name + ".neu")
     neu.write_text(json.dumps(daten, ensure_ascii=False), encoding="utf-8")
     with neu.open("rb+") as f:
@@ -65,7 +70,7 @@ PVE_TOKEN = einstellung("PROXMOX_TOKEN")
 PVE_FINGERPRINT = einstellung("PROXMOX_FINGERPRINT")
 PVE_PROBLEM = proxmox_problem(PVE_URL, PVE_NODE, PVE_TOKEN, PVE_FINGERPRINT)
 if PVE_PROBLEM:
-    PVE_URL = ""  # Bot und Weboberfläche sollen trotzdem starten, bot.py meldet das Problem
+    PVE_URL = ""  # Bot und Weboberfläche sollen trotzdem starten, angezeigt wird das Problem
 
 WARN_PLATTE = zahl("WARN_PLATTE", 90)  # Prozent
 WARN_RAM = zahl("WARN_RAM", 90)  # Prozent

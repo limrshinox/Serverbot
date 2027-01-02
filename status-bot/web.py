@@ -265,7 +265,7 @@ class Web:
             if status.ram_belegt / status.ram_gesamt * 100 >= konfig.WARN_RAM:
                 probleme.append("Arbeitsspeicher fast voll")
         else:
-            probleme.insert(0, f"{konfig.SERVER_NAME} antwortet nicht")
+            probleme.insert(0, konfig.PVE_PROBLEM or f"{konfig.SERVER_NAME} antwortet nicht")
         grad = daten["geraet"]["temperatur"]
         if grad is not None and grad >= konfig.WARN_TEMP:
             probleme.append(f"{daten['geraet']['name']} ist {grad:.0f} °C heiß")
@@ -834,7 +834,9 @@ class Web:
         )
 
     async def sicherung_laden(self, request: web.Request) -> web.Response:
-        inhalt = await asyncio.to_thread(sicherung.erstellen)
+        inhalt, problem = await asyncio.to_thread(sicherung.erstellen_soweit_moeglich)
+        if problem:
+            datenbank.hinweis(f"Der Verlauf fehlt in der Sicherung, er ist nicht lesbar: {problem}")
         datenbank.protokoll("aktion", f"Sicherung heruntergeladen (Weboberfläche, {request.remote})")
         name = time.strftime("overwatch-sicherung-%Y-%m-%d.zip")
         return web.Response(
@@ -855,13 +857,19 @@ class Web:
                     raise ValueError("In diesen Ordner darf der Bot nicht schreiben.")
             except ValueError as f:
                 return fehler(str(f), 400)
+        extern = "1" if ordner and sicherung.ist_extern(Path(ordner)) else ""
         async with self.env_sperre:
-            await asyncio.to_thread(env_aendern, konfig.ORDNER / ".env", {"SICHERUNG_ORDNER": ordner})
-        if ordner:
-            try:
-                await asyncio.to_thread(sicherung.automatisch)
-            except (OSError, ValueError) as f:
-                return fehler(f"Die Sicherung dorthin klappt nicht: {f}", 400)
+            datei = konfig.ORDNER / ".env"
+            bisher = sicherung.env_lesen()
+            alt = {k: bisher.get(k, "") for k in ("SICHERUNG_ORDNER", "SICHERUNG_EXTERN")}
+            neu = {"SICHERUNG_ORDNER": ordner, "SICHERUNG_EXTERN": extern}
+            await asyncio.to_thread(env_aendern, datei, neu)
+            if ordner:
+                try:
+                    await asyncio.to_thread(sicherung.automatisch)
+                except (OSError, ValueError) as f:
+                    await asyncio.to_thread(env_aendern, datei, alt)
+                    return fehler(f"Die Sicherung dorthin klappt nicht: {f}", 400)
         datenbank.protokoll("aktion", f"Sicherungsordner geändert (Weboberfläche, {request.remote})")
         return web.json_response({"ok": True})
 
@@ -875,9 +883,18 @@ class Web:
                 return fehler("Die Datei ist zu groß.", 413)
             try:
                 dateien = await asyncio.to_thread(sicherung.lesen, inhalt)
-                await asyncio.to_thread(sicherung.einspielen, dateien, env_aendern, sauber)
+                # Ab hier gilt der neue Stand, der alte im Speicher darf ihn nicht überschreiben
+                konfig.gesperrt = True
+                weg = await asyncio.to_thread(sicherung.einspielen, dateien, env_aendern, sauber)
             except (ValueError, AttributeError) as f:
+                konfig.gesperrt = False
                 return fehler(str(f) or "Die Sicherung ist beschädigt.", 400)
+            except BaseException:
+                konfig.gesperrt = False
+                raise
+            if weg:
+                namen = ", ".join(weg)
+                datenbank.hinweis(f"Nicht wiederhergestellt, bitte neu eintragen: {namen}")
             datenbank.protokoll("system", f"Sicherung wiederhergestellt (Weboberfläche, {request.remote})")
             self.spaeter_beenden()
         return web.json_response({"ok": True})
@@ -975,13 +992,13 @@ async def update_pruefen(dateien: dict[str, bytes]) -> None:
             sekunden=900,
         )
         if code:
-            print(f"Update, pip: {ausgabe}")
+            datenbank.hinweis(f"Update, pip: {ausgabe}")
             raise ValueError("Benötigte Pakete ließen sich nicht installieren.")
         code, ausgabe = await laufen_lassen(
             sys.executable, "-B", "-c", "import bot, web", ordner=ordner, sekunden=120
         )
         if code:
-            print(f"Update, Probelauf: {ausgabe}")
+            datenbank.hinweis(f"Update, Probelauf: {ausgabe}")
             raise ValueError("Die neue Version startet nicht. Es wurde nichts geändert.")
 
 

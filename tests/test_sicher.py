@@ -28,8 +28,8 @@ for schlecht in (b"x",packe(**{"overwatch.json":"{}"}),packe(**{"heim.json":"{"}
     try: si.lesen(schlecht); assert 0
     except ValueError as x: print("  ",x)
 d=si.lesen(packe(**{"einstellungen.json":json.dumps({"DISCORD_TOKEN":"BOESE","SERVER_NAME":"a'\nDISCORD_TOKEN=x"})}))
-try: si.einspielen(d,w.env_aendern,w.sauber); assert 0
-except ValueError: assert "BOESE" not in (B2/".env").read_text()
+assert si.einspielen(d,w.env_aendern,w.sauber)==["SERVER_NAME"]
+assert "BOESE" not in (B2/".env").read_text() and "DISCORD_TOKEN=x" not in (B2/".env").read_text()
 for i in range(9): (B2/"sicherungen"/f"overwatch-auto-2020-01-0{i+1}-000000.zip").write_text("x")
 w.env_aendern(B2/".env",{"SICHERUNG_ORDNER":str(D/"stick")})
 try: si.automatisch(); assert 0

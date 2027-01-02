@@ -85,6 +85,8 @@ async def status_proxmox(session: aiohttp.ClientSession) -> Status:
 async def hole_status(session: aiohttp.ClientSession) -> Status:
     if konfig.PVE_URL:
         return await status_proxmox(session)
+    if konfig.PVE_PROBLEM:  # nicht die Werte dieses Geräts als Server ausgeben
+        raise ValueError(konfig.PVE_PROBLEM)
     return await asyncio.to_thread(status_dieser_rechner)
 
 

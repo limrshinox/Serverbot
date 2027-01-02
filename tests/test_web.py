@@ -42,7 +42,7 @@ async def main():
     import discord
     P=discord.Permissions
     class K:
-        def __init__(s,i,n,ok,g=11): s.id,s.name,s.ok,s.guild=i,n,ok,NS(name="Mein Discord" if g==11 else "Gilde",id=g); s.send=AsyncMock()
+        def __init__(s,i,n,ok,g=11): s.id,s.name,s.ok,s.guild=i,n,ok,NS(name="Mein Discord" if g==11 else "Gilde",id=g,me=None); s.send=AsyncMock()
         def permissions_for(s,m): return P(view_channel=True,send_messages=s.ok)
         def __str__(s): return s.name
     ka,kb,kc=K(1234567890123456789,"status",True),K(1234567890123456790,"allgemein",True),K(3,"geheim",False)

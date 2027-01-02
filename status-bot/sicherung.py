@@ -33,12 +33,17 @@ ENV_ERLAUBT = (
     "BERICHT_STUNDE",
     "BACKUP_SPEICHER",
     "SICHERUNG_ORDNER",
+    "SICHERUNG_EXTERN",
     "PROXMOX_URL",
     "PROXMOX_NODE",
     "PROXMOX_FINGERPRINT",
     "WEB_PORT",
 )
 TABELLEN = {"werte", "temperatur", "ereignisse", "verwarnungen"}
+
+
+class StickFehlt(ValueError):
+    """Der zweite Ordner ist nicht da. Davor warnt schon die Überwachung."""
 
 
 def eigener_ordner() -> Path:
@@ -52,7 +57,7 @@ def env_lesen() -> dict[str, str]:
     return {k: werte[k] for k in ENV_ERLAUBT if werte.get(k)}
 
 
-def erstellen() -> bytes:
+def erstellen(mit_verlauf: bool = True) -> bytes:
     puffer = io.BytesIO()
     with zipfile.ZipFile(puffer, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("overwatch.json", json.dumps({"art": "sicherung", "zeit": int(time.time())}))
@@ -63,7 +68,7 @@ def erstellen() -> bytes:
         for datei in sorted((ORDNER / "sounds").glob("*")):
             if datei.suffix == ".ogg" or datei.name in SOUND_DATEIEN:
                 z.write(datei, f"sounds/{datei.name}")
-        if (ORDNER / "verlauf.db").exists():
+        if mit_verlauf and (ORDNER / "verlauf.db").exists():
             with tempfile.TemporaryDirectory() as t:
                 kopie = Path(t) / "kopie.db"
                 # eigene Kopierfunktion von SQLite, damit ein Schreibzugriff nichts zerreißt
@@ -79,9 +84,30 @@ def erstellen() -> bytes:
     return puffer.getvalue()
 
 
+def erstellen_soweit_moeglich() -> tuple[bytes, sqlite3.Error | None]:
+    """Lässt den Verlauf weg, wenn er nicht lesbar ist, und gibt dann auch den Fehler zurück."""
+    try:
+        return erstellen(), None
+    except sqlite3.Error as fehler:
+        return erstellen(mit_verlauf=False), fehler
+
+
 def zweiter_ordner() -> Path | None:
     ziel = env_lesen().get("SICHERUNG_ORDNER")
     return Path(ziel) if ziel else None
+
+
+def ist_extern(ordner: Path) -> bool:
+    """Ob der Ordner auf einem anderen Laufwerk liegt als der Bot."""
+    return ordner.stat().st_dev != ORDNER.stat().st_dev
+
+
+def ordner_da(ordner: Path) -> bool:
+    """Ohne Stick kann an derselben Stelle ein leerer Ordner auf der SD-Karte liegen."""
+    try:
+        return ordner.is_dir() and (not env_lesen().get("SICHERUNG_EXTERN") or ist_extern(ordner))
+    except OSError:
+        return False
 
 
 def ablegen(ordner: Path, inhalt: bytes, art: str = "auto") -> Path:
@@ -102,14 +128,21 @@ def ablegen(ordner: Path, inhalt: bytes, art: str = "auto") -> Path:
 
 
 def automatisch() -> None:
-    inhalt = erstellen()
+    inhalt, problem = erstellen_soweit_moeglich()
     ablegen(eigener_ordner(), inhalt)
     zweiter = zweiter_ordner()
     if zweiter:
         # Ist der Stick nicht eingesteckt, darf kein Ordner auf der SD-Karte entstehen
-        if not zweiter.is_dir():
-            raise ValueError(f"Der Ordner {zweiter} ist nicht da. Ist das Laufwerk angeschlossen?")
+        if not ordner_da(zweiter):
+            raise StickFehlt(f"Der Ordner {zweiter} ist nicht da. Ist das Laufwerk angeschlossen?")
         ablegen(zweiter, inhalt)
+    if problem:
+        raise ValueError(f"Der Verlauf fehlt darin, er ist nicht lesbar ({problem}).")
+
+
+def faellig(jetzt: datetime) -> bool:
+    """Einmal pro Nacht ab 3 Uhr. War der Pi da aus, wird es später am Tag nachgeholt."""
+    return jetzt.hour >= 3 and letzte_automatische() < jetzt.replace(hour=3, minute=0, second=0).timestamp()
 
 
 def letzte_automatische() -> float:
@@ -180,30 +213,43 @@ def db_einspielen(inhalt: bytes) -> None:
             von.backup(nach)
 
 
-def einspielen(dateien: dict[str, bytes], env_aendern, sauber) -> None:
-    """Ersetzt die Daten. Der jetzige Stand wird vorher selbst gesichert."""
-    werte = {}
+def einspielen(dateien: dict[str, bytes], env_aendern, sauber) -> list[str]:
+    """Ersetzt die Daten. Der jetzige Stand wird vorher selbst gesichert.
+
+    Gibt die Namen der Einstellungen zurück, die sich nicht übernehmen ließen.
+    """
+    werte, weg = {}, []
     for name, wert in json.loads(dateien.get("einstellungen.json", b"{}")).items():
         if name in ENV_ERLAUBT:
-            werte[name] = sauber(wert, name, 4000)
-    try:
-        jetzt = erstellen()
-    except sqlite3.Error:  # gerade dann braucht man die Wiederherstellung
-        os.replace(ORDNER / "verlauf.db", ORDNER / "verlauf-kaputt.db")
-        jetzt = erstellen()
+            try:
+                werte[name] = sauber(wert, name, 4000)
+            except ValueError:
+                weg.append(name)
+    if "SICHERUNG_ORDNER" in werte:
+        werte.setdefault("SICHERUNG_EXTERN", "")  # gehört zum Ordner, nicht zum bisherigen
+    jetzt, problem = erstellen_soweit_moeglich()
+    # Nur eine wirklich kaputte Datei beiseitelegen, nicht bei voller Platte oder Sperre
+    if problem and type(problem) is not sqlite3.DatabaseError:
+        raise ValueError(f"Der jetzige Verlauf lässt sich gerade nicht sichern: {problem}")
     ablegen(eigener_ordner(), jetzt, "vorher")
+    if problem:
+        os.replace(ORDNER / "verlauf.db", ORDNER / "verlauf-kaputt.db")
+        (ORDNER / "verlauf.db-journal").unlink(missing_ok=True)
+    if "verlauf.db" in dateien:  # zuerst, denn das kann scheitern
+        try:
+            db_einspielen(dateien["verlauf.db"])
+        except sqlite3.Error as fehler:
+            raise ValueError(f"Der Verlauf ließ sich nicht übertragen: {fehler}") from None
     if werte:
         env_aendern(ORDNER / ".env", werte)
     if any(n.startswith("sounds/") for n in dateien):
         shutil.rmtree(ORDNER / "sounds", ignore_errors=True)
         (ORDNER / "sounds").mkdir()
     for name, inhalt in dateien.items():
-        if name == "einstellungen.json":
-            continue
-        if name == "verlauf.db":
-            db_einspielen(inhalt)
+        if name in ("einstellungen.json", "verlauf.db"):
             continue
         ziel = ORDNER / name
         neu = ziel.with_name(ziel.name + ".neu")
         neu.write_bytes(inhalt)
         os.replace(neu, ziel)
+    return weg
